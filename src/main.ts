@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -21,21 +21,20 @@ fit.fit();
 
 // Refit whenever the container changes size (window resize, later split panes).
 new ResizeObserver(() => fit.fit()).observe(container);
-
 term.focus();
-term.writeln("rackTTY: xterm.js renders. Typing echoes locally until the PTY is wired up (RKTTY-5).");
 
-// Start the shell on a PTY sized to the terminal. Output isn't streamed yet.
-invoke<number>("pty_spawn", { rows: term.rows, cols: term.cols })
-  .then((pid) => term.writeln(`Shell started on a PTY (pid ${pid}).`))
-  .catch((err) => term.writeln(`Failed to start shell: ${err}`))
-  .finally(() => term.write("$ "));
+// PTY output arrives as raw bytes. Writing a Uint8Array lets xterm.js do the
+// UTF-8 decoding, including characters split across two chunks.
+const onOutput = new Channel<ArrayBuffer | number[]>();
+onOutput.onmessage = (chunk) => {
+  term.write(chunk instanceof ArrayBuffer ? new Uint8Array(chunk) : new Uint8Array(chunk));
+};
 
-// Temporary local echo to prove input + rendering work. Replaced in RKTTY-5.
+// Keystrokes (and pastes) go to the shell as-is.
 term.onData((data) => {
-  for (const ch of data) {
-    if (ch === "\r") term.write("\r\n$ ");
-    else if (ch === "\x7f") term.write("\b \b");
-    else if (ch >= " ") term.write(ch);
-  }
+  invoke("pty_write", { data }).catch((err) => console.error("pty_write", err));
 });
+
+invoke<number>("pty_spawn", { rows: term.rows, cols: term.cols, onOutput }).catch((err) =>
+  term.writeln(`\x1b[31mFailed to start shell: ${err}\x1b[0m`),
+);
