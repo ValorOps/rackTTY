@@ -1,2 +1,35 @@
-// Frontend entry point. The terminal view arrives in RKTTY-3.
-export {};
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import "@xterm/xterm/css/xterm.css";
+
+const container = document.getElementById("terminal")!;
+
+const term = new Terminal({
+  fontFamily: 'Menlo, Monaco, "SF Mono", "Courier New", monospace',
+  fontSize: 13,
+  cursorBlink: true,
+  // Placeholder dark theme; real theming comes later.
+  theme: { background: "#000000", foreground: "#cccccc", cursor: "#cccccc" },
+});
+
+// FitAddon computes rows/cols from the container's pixel size.
+const fit = new FitAddon();
+term.loadAddon(fit);
+term.open(container);
+fit.fit();
+
+// Refit whenever the container changes size (window resize, later split panes).
+new ResizeObserver(() => fit.fit()).observe(container);
+
+term.focus();
+term.writeln("rackTTY: xterm.js renders. Typing echoes locally until the PTY is wired up (RKTTY-5).");
+term.write("$ ");
+
+// Temporary local echo to prove input + rendering work. Replaced in RKTTY-5.
+term.onData((data) => {
+  for (const ch of data) {
+    if (ch === "\r") term.write("\r\n$ ");
+    else if (ch === "\x7f") term.write("\b \b");
+    else if (ch >= " ") term.write(ch);
+  }
+});
