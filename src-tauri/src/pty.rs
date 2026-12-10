@@ -5,6 +5,7 @@
 //! the shell, and we hold the *master* end to read its output and write input.
 
 use std::io::{Read, Write};
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Sender};
 use std::thread;
@@ -12,6 +13,8 @@ use std::thread;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager};
+
+use crate::shell_integration;
 
 /// The handles for one running shell.
 pub struct PtySession {
@@ -60,11 +63,16 @@ pub struct SshTarget {
 /// ~/.ssh/config (aliases, ProxyJump, keys, agent, known_hosts) works exactly
 /// as it does in Terminal.app. Password and host-key prompts appear in the
 /// terminal like any other output.
-fn command_for(target: Option<&SshTarget>) -> anyhow::Result<CommandBuilder> {
+///
+/// `data_dir` is the app data folder, where the zsh integration shim is
+/// written (see shell_integration.rs); `None` starts a plain shell.
+fn command_for(target: Option<&SshTarget>, data_dir: Option<&Path>) -> anyhow::Result<CommandBuilder> {
     let Some(t) = target else {
-        let mut cmd = CommandBuilder::new(user_shell());
+        let shell = user_shell();
+        let mut cmd = CommandBuilder::new(&shell);
         // `-l` = login shell, so ~/.zprofile etc. run like in Terminal.app.
         cmd.arg("-l");
+        shell_integration::apply(&mut cmd, &shell, data_dir);
         return Ok(cmd);
     };
     // The frontend validates these too; check again here because a value
@@ -95,7 +103,8 @@ pub fn spawn_session(
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Option<u32>>,
 ) -> anyhow::Result<PtySession> {
-    let mut cmd = command_for(target)?;
+    let data_dir = app.path().app_data_dir().ok();
+    let mut cmd = command_for(target, data_dir.as_deref())?;
     let pair = native_pty_system().openpty(PtySize {
         rows,
         cols,
@@ -248,7 +257,7 @@ mod tests {
     use super::*;
 
     fn argv(t: &SshTarget) -> Vec<String> {
-        command_for(Some(t))
+        command_for(Some(t), None)
             .unwrap()
             .get_argv()
             .iter()
@@ -282,8 +291,8 @@ mod tests {
 
     #[test]
     fn rejects_option_like_values() {
-        assert!(command_for(Some(&target("-oProxyCommand=x", 22, ""))).is_err());
-        assert!(command_for(Some(&target("host", 22, "-x"))).is_err());
-        assert!(command_for(Some(&target("a b", 22, ""))).is_err());
+        assert!(command_for(Some(&target("-oProxyCommand=x", 22, "")), None).is_err());
+        assert!(command_for(Some(&target("host", 22, "-x")), None).is_err());
+        assert!(command_for(Some(&target("a b", 22, "")), None).is_err());
     }
 }

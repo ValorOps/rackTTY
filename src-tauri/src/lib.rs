@@ -1,6 +1,7 @@
 mod hosts;
 mod probe;
 mod pty;
+mod shell_integration;
 
 use pty::PtyState;
 use tauri::ipc::{Channel, InvokeResponseBody};
