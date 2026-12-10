@@ -6,6 +6,7 @@ import { Sidebar, Target } from "./sidebar";
 import { hostLabel } from "./hosts";
 import { StatusPoller } from "./status";
 import { CommandTracker } from "./commands";
+import { Heartbeat } from "./heartbeat";
 
 const container = document.getElementById("terminal")!;
 
@@ -29,6 +30,8 @@ term.focus();
 
 // Command start/finish markers from the shell integration (RKTTY-23).
 const commands = new CommandTracker(term);
+// The line on the pane's top edge showing working / quiet / stuck (RKTTY-26).
+const heartbeat = new Heartbeat(document.getElementById("heartbeat")!, term, commands);
 
 let running = false;
 /**
@@ -55,6 +58,7 @@ function connect(target: Target): void {
 
   term.reset(); // fresh screen and modes for the new session
   commands.reset();
+  heartbeat.setAlive(false);
   if (target.kind === "host") {
     term.write(`\x1b[2mConnecting to ${target.host.name} (${hostLabel(target.host)})…\x1b[0m\r\n`);
   }
@@ -65,7 +69,9 @@ function connect(target: Target): void {
   onOutput.onmessage = (chunk) => {
     if (gen !== generation) return;
     commands.noteOutput();
-    term.write(new Uint8Array(chunk));
+    // Render after xterm.js has parsed the chunk, so any OSC 133 marker in it
+    // has updated the command state first.
+    term.write(new Uint8Array(chunk), () => heartbeat.render());
   };
 
   // When the session ends, say so and stop sending input to it.
@@ -73,6 +79,7 @@ function connect(target: Target): void {
   onExit.onmessage = (code) => {
     if (gen !== generation) return;
     running = false;
+    heartbeat.setAlive(false);
     const detail = code ? ` (exit code ${code})` : "";
     const what = target.kind === "host" ? `connection to ${target.host.name} closed` : "process exited";
     term.write(`\r\n\x1b[2m[${what}${detail}; click an entry in the sidebar to start again]\x1b[0m\r\n`);
@@ -86,6 +93,7 @@ function connect(target: Target): void {
     .then(() => {
       if (gen !== generation) return;
       running = true;
+      heartbeat.setAlive(true);
       // Catch a resize that happened while the session was starting.
       invoke("pty_resize", { rows: term.rows, cols: term.cols });
     })

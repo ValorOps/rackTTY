@@ -235,3 +235,98 @@ dialog button.danger.confirm {
   color: var(--down);
   font-size: 12px;
 }
+
+/* Heartbeat line (RKTTY-26): a thin bar in the terminal's top padding.
+ * The element is 4px tall (easier to hover for the tooltip); the visible
+ * line is its 2px ::before. Colors per state, see src/beat.ts. */
+:root {
+  --beat-idle: #2e2e34;
+  --beat-active: #3ecf6e;
+  --beat-quiet: #f0a63c;
+  --beat-stuck: #f0524f;
+  --beat-waiting: #a58bff;
+}
+#heartbeat {
+  position: absolute;
+  top: 0;
+  left: var(--sidebar-width);
+  right: 0;
+  height: 4px;
+  z-index: 1;
+  --beat: var(--beat-idle);
+}
+#heartbeat::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--beat);
+  transition: background-color 300ms ease, opacity 300ms ease;
+}
+#heartbeat.beat-ended::before {
+  opacity: 0;
+}
+#heartbeat.beat-idle,
+#heartbeat.beat-passive {
+  --beat: var(--beat-idle);
+}
+#heartbeat.beat-active,
+#heartbeat.beat-busy {
+  --beat: var(--beat-active);
+}
+#heartbeat.beat-busy::before {
+  opacity: 0.55;
+}
+#heartbeat.beat-quiet {
+  --beat: var(--beat-quiet);
+}
+#heartbeat.beat-stuck {
+  --beat: var(--beat-stuck);
+}
+#heartbeat.beat-waiting {
+  --beat: var(--beat-waiting);
+}
+
+/* Active: a bright pulse sweeps along the line. */
+#heartbeat.beat-active::before {
+  background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, white 70%, var(--beat)) 50%,
+      transparent 100%
+    )
+    no-repeat,
+    var(--beat);
+  background-size: 30% 100%, 100% 100%;
+  animation: beat-sweep 900ms linear infinite;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--beat) 70%, transparent);
+}
+@keyframes beat-sweep {
+  from {
+    background-position: -40% 0, 0 0;
+  }
+  to {
+    background-position: 140% 0, 0 0;
+  }
+}
+
+/* Waiting for a password: a slow breathing glow so it catches the eye. */
+#heartbeat.beat-waiting::before {
+  animation: beat-breathe 1.6s ease-in-out infinite;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--beat) 80%, transparent);
+}
+#heartbeat.beat-stuck::before {
+  box-shadow: 0 0 6px color-mix(in srgb, var(--beat) 70%, transparent);
+}
+@keyframes beat-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #heartbeat::before {
+    animation: none !important;
+    transition: none;
+  }
+}
