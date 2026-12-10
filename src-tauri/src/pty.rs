@@ -66,7 +66,10 @@ pub struct SshTarget {
 ///
 /// `data_dir` is the app data folder, where the zsh integration shim is
 /// written (see shell_integration.rs); `None` starts a plain shell.
-fn command_for(target: Option<&SshTarget>, data_dir: Option<&Path>) -> anyhow::Result<CommandBuilder> {
+fn command_for(
+    target: Option<&SshTarget>,
+    data_dir: Option<&Path>,
+) -> anyhow::Result<CommandBuilder> {
     let Some(t) = target else {
         let shell = user_shell();
         let mut cmd = CommandBuilder::new(&shell);
@@ -239,6 +242,51 @@ pub fn resize(session: &PtySession, rows: u16, cols: u16) -> anyhow::Result<()> 
     })
 }
 
+/// How the program in the foreground is reading the terminal, from the PTY's
+/// termios flags. On a Unix PTY the master side sees the same settings the
+/// program set on its side, so this works without asking the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InputMode {
+    /// Normal line editing with echo: a shell running a command, `cat`, ...
+    Line,
+    /// Line mode with echo off: a password prompt (sudo, ssh, getpass()).
+    Password,
+    /// Raw (non-canonical) mode: vim, htop, less, ssh's live session, or a
+    /// shell's own line editor while it sits at the prompt.
+    Raw,
+}
+
+#[cfg(unix)]
+fn classify(lflag: libc::tcflag_t) -> InputMode {
+    if lflag & libc::ICANON == 0 {
+        InputMode::Raw
+    } else if lflag & libc::ECHO == 0 {
+        InputMode::Password
+    } else {
+        InputMode::Line
+    }
+}
+
+/// Read the PTY's current input mode. `None` where it can't be known
+/// (Windows ConPTY, or the PTY already closed).
+#[cfg(unix)]
+pub fn input_mode(master: &dyn MasterPty) -> Option<InputMode> {
+    let fd = master.as_raw_fd()?;
+    // SAFETY: tcgetattr only writes into the struct we pass; a zeroed termios
+    // is a valid starting value and is fully overwritten on success.
+    let mut t: libc::termios = unsafe { std::mem::zeroed() };
+    if unsafe { libc::tcgetattr(fd, &mut t) } != 0 {
+        return None;
+    }
+    Some(classify(t.c_lflag))
+}
+
+#[cfg(not(unix))]
+pub fn input_mode(_master: &dyn MasterPty) -> Option<InputMode> {
+    None
+}
+
 /// Stop the shell and wait for it, so no process outlives the window.
 pub fn shutdown(state: &PtyState) {
     let session = state.0.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -287,6 +335,61 @@ mod tests {
             argv(&target("10.0.0.5", 22, "")),
             ["ssh", "-p", "22", "--", "10.0.0.5"]
         );
+    }
+
+    /// Spawn `sh -c script` on a real PTY and return the input modes seen
+    /// from the master side while it runs (one sample every 50 ms).
+    #[cfg(unix)]
+    fn modes_while_running(script: &str) -> Vec<InputMode> {
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", script]);
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        // Drain output so the child never blocks on a full PTY buffer.
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        thread::spawn(move || {
+            let mut buf = [0u8; 1024];
+            while matches!(reader.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        let mut seen = Vec::new();
+        for _ in 0..20 {
+            if let Some(m) = input_mode(pair.master.as_ref()) {
+                seen.push(m);
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        seen
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sees_password_prompt_mode() {
+        let seen = modes_while_running("stty -echo; sleep 2");
+        assert!(seen.contains(&InputMode::Password), "{seen:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sees_raw_mode() {
+        let seen = modes_while_running("stty raw; sleep 2");
+        assert!(seen.contains(&InputMode::Raw), "{seen:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sees_line_mode() {
+        let seen = modes_while_running("sleep 2");
+        assert!(seen.iter().all(|m| *m == InputMode::Line), "{seen:?}");
     }
 
     #[test]

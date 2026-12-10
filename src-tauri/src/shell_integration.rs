@@ -110,6 +110,9 @@ mod tests {
         assert!(stdout.contains("env=yes"), "{stdout}");
         assert!(stdout.contains("zdotdir=unset"), "{stdout}");
         assert!(stdout.contains("rc-loaded"), "{stdout}");
-        assert!(stdout.contains("hooks=_racktty_precmd/_racktty_preexec"), "{stdout}");
+        assert!(
+            stdout.contains("hooks=_racktty_precmd/_racktty_preexec"),
+            "{stdout}"
+        );
     }
 }

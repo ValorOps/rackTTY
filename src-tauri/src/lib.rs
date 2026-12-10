@@ -61,6 +61,14 @@ fn pty_resize(state: State<PtyState>, rows: u16, cols: u16) -> Result<(), String
     }
 }
 
+/// The PTY's input mode (line, password prompt or raw), polled by the
+/// heartbeat line. `None` when no session runs or it can't be read.
+#[tauri::command]
+fn pty_input_mode(state: State<PtyState>) -> Option<pty::InputMode> {
+    let slot = state.0.lock().ok()?;
+    pty::input_mode(slot.as_ref()?.master.as_ref())
+}
+
 /// Saved hosts for the sidebar (see hosts.rs).
 #[tauri::command]
 fn hosts_list(app: AppHandle) -> Result<Vec<hosts::Host>, String> {
@@ -90,7 +98,13 @@ pub fn run() {
         // Register app-wide state; any command can ask for it via State<PtyState>.
         .manage(PtyState::default())
         .invoke_handler(tauri::generate_handler![
-            pty_spawn, pty_write, pty_resize, hosts_list, hosts_save, host_probe
+            pty_spawn,
+            pty_write,
+            pty_resize,
+            pty_input_mode,
+            hosts_list,
+            hosts_save,
+            host_probe
         ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())
