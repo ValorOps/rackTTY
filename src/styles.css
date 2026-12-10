@@ -1,0 +1,15 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+/* The terminal fills the whole window; padding keeps glyphs off the edge. */
+#terminal {
+  position: absolute;
+  inset: 0;
+  padding: 4px;
+  box-sizing: border-box;
+}
