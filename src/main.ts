@@ -30,11 +30,32 @@ onOutput.onmessage = (chunk) => {
   term.write(chunk instanceof ArrayBuffer ? new Uint8Array(chunk) : new Uint8Array(chunk));
 };
 
+let running = false;
+
+// When the shell exits, say so and stop sending input to it.
+const onExit = new Channel<number | null>();
+onExit.onmessage = (code) => {
+  running = false;
+  const detail = code ? ` (exit code ${code})` : "";
+  term.write(`\r\n\x1b[2m[process exited${detail}]\x1b[0m\r\n`);
+};
+
 // Keystrokes (and pastes) go to the shell as-is.
 term.onData((data) => {
+  if (!running) return;
   invoke("pty_write", { data }).catch((err) => console.error("pty_write", err));
 });
 
-invoke<number>("pty_spawn", { rows: term.rows, cols: term.cols, onOutput }).catch((err) =>
-  term.writeln(`\x1b[31mFailed to start shell: ${err}\x1b[0m`),
-);
+// fit() fires onResize when rows/cols change; tell the PTY so programs reflow.
+term.onResize(({ rows, cols }) => {
+  if (!running) return;
+  invoke("pty_resize", { rows, cols }).catch((err) => console.error("pty_resize", err));
+});
+
+invoke<number>("pty_spawn", { rows: term.rows, cols: term.cols, onOutput, onExit })
+  .then(() => {
+    running = true;
+    // Catch a resize that happened while the shell was starting.
+    invoke("pty_resize", { rows: term.rows, cols: term.cols });
+  })
+  .catch((err) => term.writeln(`\x1b[31mFailed to start shell: ${err}\x1b[0m`));

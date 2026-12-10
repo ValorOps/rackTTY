@@ -10,13 +10,11 @@ use std::thread;
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Manager};
 
 /// The handles for one running shell.
-// `master` gets used for resizing in RKTTY-6; silence the unused warning until then.
-#[allow(dead_code)]
 pub struct PtySession {
-    /// Master side of the PTY. Kept for resizing (RKTTY-6) and for cloning a
-    /// reader (RKTTY-5).
+    /// Master side of the PTY, kept for resizing.
     pub master: Box<dyn MasterPty + Send>,
     /// Write end: bytes written here arrive at the shell as keystrokes.
     pub writer: Box<dyn Write + Send>,
@@ -43,9 +41,11 @@ fn user_shell() -> String {
 
 /// Open a PTY at the given size and start the user's login shell on it.
 pub fn spawn_shell(
+    app: AppHandle,
     rows: u16,
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
+    on_exit: Channel<Option<u32>>,
 ) -> anyhow::Result<PtySession> {
     let pair = native_pty_system().openpty(PtySize {
         rows,
@@ -84,7 +84,8 @@ pub fn spawn_shell(
     // The reader is a separate handle onto the same master fd, so the reader
     // thread can own it while the writer stays in managed state.
     let reader = pair.master.try_clone_reader()?;
-    spawn_reader(reader, on_output);
+    let pid = child.process_id().unwrap_or(0);
+    spawn_reader(app, pid, reader, on_output, on_exit);
 
     let writer = pair.master.take_writer()?;
     Ok(PtySession {
@@ -98,8 +99,17 @@ pub fn spawn_shell(
 ///
 /// `read` blocks until the shell prints something, so it can't run on a Tauri
 /// command thread or the UI thread; a dedicated OS thread is the simple fix.
-/// `move` hands ownership of `reader` and `on_output` to the thread.
-fn spawn_reader(mut reader: Box<dyn Read + Send>, on_output: Channel<InvokeResponseBody>) {
+/// `move` hands ownership of everything it uses to the thread.
+///
+/// When the shell exits the read hits EOF; the thread then reaps the shell and
+/// reports its exit code on `on_exit`.
+fn spawn_reader(
+    app: AppHandle,
+    pid: u32,
+    mut reader: Box<dyn Read + Send>,
+    on_output: Channel<InvokeResponseBody>,
+    on_exit: Channel<Option<u32>>,
+) {
     thread::spawn(move || {
         let mut buf = [0u8; 8192];
         loop {
@@ -117,5 +127,48 @@ fn spawn_reader(mut reader: Box<dyn Read + Send>, on_output: Channel<InvokeRespo
                 }
             }
         }
+
+        // Reap the shell so it doesn't linger as a zombie. Only if it's still
+        // *our* session: a dev reload or window close may already have
+        // replaced or shut it down. `app.state()` is how a thread without a
+        // command's `State<...>` argument reaches managed state.
+        let state = app.state::<PtyState>();
+        let mut session = {
+            let mut slot = state.0.lock().unwrap_or_else(|e| e.into_inner());
+            match slot.as_ref() {
+                Some(s) if s.child.process_id() == Some(pid) => slot.take(),
+                _ => None,
+            }
+            // The lock is released here, before the (possibly slow) wait below.
+        };
+        let code = session
+            .as_mut()
+            .and_then(|s| s.child.wait().ok())
+            .map(|status| status.exit_code());
+        let _ = on_exit.send(code);
     });
+}
+
+/// Resize the PTY so full-screen programs (vim, htop) redraw at the new size.
+/// The kernel sends the shell's foreground job a SIGWINCH for us.
+pub fn resize(session: &PtySession, rows: u16, cols: u16) -> anyhow::Result<()> {
+    session.master.resize(PtySize {
+        rows,
+        cols,
+        pixel_width: 0,
+        pixel_height: 0,
+    })
+}
+
+/// Stop the shell and wait for it, so no process outlives the window.
+pub fn shutdown(state: &PtyState) {
+    let session = state.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(mut s) = session {
+        // portable-pty sends SIGHUP (what a terminal closing normally does),
+        // waits briefly, then SIGKILLs if the shell ignores it.
+        let _ = s.child.kill();
+        let _ = s.child.wait();
+        // Dropping `s` closes the master, which hangs up anything else still
+        // attached to the PTY (e.g. a vim the shell started).
+    }
 }
