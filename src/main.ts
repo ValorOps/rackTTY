@@ -2,6 +2,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { Sidebar } from "./sidebar";
 
 const container = document.getElementById("terminal")!;
 
@@ -59,3 +60,10 @@ invoke<number>("pty_spawn", { rows: term.rows, cols: term.cols, onOutput, onExit
     invoke("pty_resize", { rows: term.rows, cols: term.cols });
   })
   .catch((err) => term.writeln(`\x1b[31mFailed to start shell: ${err}\x1b[0m`));
+
+// Host sidebar. Connecting to a host comes in RKTTY-19; for now a click
+// only highlights the entry.
+const sidebar = new Sidebar({
+  onSelect: (target) => sidebar.setActive(target.kind === "local" ? "local" : target.host.id),
+});
+sidebar.load();

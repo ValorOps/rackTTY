@@ -8,6 +8,30 @@
     <script type="module" src="/src/main.ts" defer></script>
   </head>
   <body>
-    <div id="terminal"></div>
+    <nav id="sidebar">
+      <div class="sidebar-head">Hosts</div>
+      <ul id="host-list"></ul>
+      <button id="add-host" type="button">+ Add host</button>
+    </nav>
+    <main id="terminal"></main>
+
+    <dialog id="host-dialog">
+      <form id="host-form" method="dialog">
+        <h2 id="host-form-title">Add host</h2>
+        <label>Name <input name="name" required placeholder="R630" autocomplete="off" /></label>
+        <label>Host <input name="host" required placeholder="10.0.0.20 or r630.lan" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        <div class="row">
+          <label>User <input name="user" placeholder="optional" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+          <label class="port">Port <input name="port" type="number" min="1" max="65535" value="22" required /></label>
+        </div>
+        <p id="host-form-error" class="error" hidden></p>
+        <div class="actions">
+          <button id="host-delete" type="button" class="danger" hidden>Delete</button>
+          <span class="spacer"></span>
+          <button type="button" id="host-cancel">Cancel</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
   </body>
 </html>
