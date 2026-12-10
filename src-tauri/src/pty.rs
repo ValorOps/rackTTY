@@ -5,6 +5,7 @@
 //! the shell, and we hold the *master* end to read its output and write input.
 
 use std::io::{Read, Write};
+use std::sync::mpsc::{self, Sender};
 use std::sync::Mutex;
 use std::thread;
 
@@ -16,17 +17,20 @@ use tauri::{AppHandle, Manager};
 pub struct PtySession {
     /// Master side of the PTY, kept for resizing.
     pub master: Box<dyn MasterPty + Send>,
-    /// Write end: bytes written here arrive at the shell as keystrokes.
-    pub writer: Box<dyn Write + Send>,
+    /// Queue of keystrokes for the writer thread (see `spawn_writer`).
+    /// `Sender` is the sending half of a channel; sending never blocks.
+    pub input: Sender<Vec<u8>>,
     /// The shell process, so we can wait on it or kill it later.
     pub child: Box<dyn Child + Send>,
 }
 
 /// App-wide PTY state, registered with `app.manage(...)`.
 ///
-/// Tauri hands managed state to commands as a shared reference (`&PtyState`),
-/// and commands can run on several threads at once. A `Mutex` gives us safe
-/// mutable access from any of them: `lock()` waits until no one else holds it.
+/// Tauri hands managed state out as a shared reference (`&PtyState`), and it
+/// is touched from several threads: commands (sync commands run on the main
+/// thread), the reader thread, and the shutdown hook. A `Mutex` makes that
+/// safe: `lock()` waits until no one else holds it. Keep each lock short and
+/// never block while holding it, or the window freezes.
 /// `Option` because there is no shell until the frontend asks for one.
 #[derive(Default)]
 pub struct PtyState(pub Mutex<Option<PtySession>>);
@@ -81,16 +85,16 @@ pub fn spawn_shell(
     // master never sees EOF when the shell exits (needed in RKTTY-6).
     drop(pair.slave);
 
-    // The reader is a separate handle onto the same master fd, so the reader
-    // thread can own it while the writer stays in managed state.
+    // Reader and writer are separate handles onto the same master fd, so each
+    // background thread can own one while `master` stays in managed state.
     let reader = pair.master.try_clone_reader()?;
     let pid = child.process_id().unwrap_or(0);
     spawn_reader(app, pid, reader, on_output, on_exit);
+    let input = spawn_writer(pair.master.take_writer()?);
 
-    let writer = pair.master.take_writer()?;
     Ok(PtySession {
         master: pair.master,
-        writer,
+        input,
         child,
     })
 }
@@ -147,6 +151,26 @@ fn spawn_reader(
             .map(|status| status.exit_code());
         let _ = on_exit.send(code);
     });
+}
+
+/// Start a background thread that writes keystrokes to the PTY.
+///
+/// A write to the PTY blocks if the shell isn't reading input (e.g. a large
+/// paste while `sleep 30` runs). Doing that write inside a command would
+/// freeze the UI and hold the state lock, so commands just queue bytes on an
+/// mpsc channel and this thread does the blocking write. The thread ends when
+/// the session (and with it the `Sender`) is dropped, or the write fails.
+fn spawn_writer(mut writer: Box<dyn Write + Send>) -> Sender<Vec<u8>> {
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    thread::spawn(move || {
+        // `rx` yields messages until every Sender is dropped.
+        for bytes in rx {
+            if writer.write_all(&bytes).and_then(|_| writer.flush()).is_err() {
+                break; // shell is gone
+            }
+        }
+    });
+    tx
 }
 
 /// Resize the PTY so full-screen programs (vim, htop) redraw at the new size.

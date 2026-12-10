@@ -1,7 +1,5 @@
 mod pty;
 
-use std::io::Write;
-
 use pty::PtyState;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
@@ -35,16 +33,16 @@ fn pty_spawn(
     Ok(pid)
 }
 
-/// Keystrokes from xterm.js (`term.onData`) go straight to the shell.
+/// Keystrokes from xterm.js (`term.onData`) are queued for the writer thread,
+/// so this returns immediately even if the shell isn't reading.
 #[tauri::command]
 fn pty_write(state: State<PtyState>, data: String) -> Result<(), String> {
-    let mut slot = state.0.lock().map_err(|e| e.to_string())?;
-    let session = slot.as_mut().ok_or("no shell running")?;
+    let slot = state.0.lock().map_err(|e| e.to_string())?;
+    let session = slot.as_ref().ok_or("no shell running")?;
     session
-        .writer
-        .write_all(data.as_bytes())
-        .and_then(|_| session.writer.flush())
-        .map_err(|e| e.to_string())
+        .input
+        .send(data.into_bytes())
+        .map_err(|_| "shell input closed".to_string())
 }
 
 /// Called whenever xterm.js refits to a new size.
