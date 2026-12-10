@@ -2,7 +2,7 @@
 
 A host-first terminal for sysadmins and MSP techs. Built with Tauri 2 (Rust backend), a vanilla TypeScript + Vite frontend, xterm.js for rendering and portable-pty for the pseudo-terminal.
 
-Status: early development (Milestone 1, local shell in a window). macOS first, Windows next.
+Status: early development. Milestone 1 (local shell in a window) and Milestone 2 (host sidebar with live status) are done. macOS first, Windows next.
 
 ## Prerequisites (macOS)
 
@@ -39,12 +39,44 @@ npm run tauri build
 
 Output lands in `src-tauri/target/release/bundle/`.
 
+## Using the host sidebar
+
+The sidebar on the left lists **Local shell** and your saved hosts.
+
+- **Add a host** with **+ Add host**: a display name, the host name or IP (an alias from `~/.ssh/config` works too), an optional user and the SSH port (default 22).
+- **Edit or delete** with the pencil that appears when you hover a host. Delete asks for a second click.
+- **Connect** by clicking a host. The terminal switches to `ssh` to that host and the previous session is closed. Click **Local shell** to go back.
+- **Status badge**: every 5 seconds rackTTY opens a TCP connection to each host's SSH port. Green means it answered, red means it didn't (hover for the reason), grey means not checked yet.
+
+Connecting runs the system `ssh` command, so everything in `~/.ssh/config` (aliases, `ProxyJump`, keys, the SSH agent, `known_hosts`) works the same as in Terminal.app. Password and host-key prompts appear in the terminal.
+
+Hosts are saved to `hosts.json` in the app data folder. On macOS that is:
+
+```
+~/Library/Application Support/com.valorops.racktty/hosts.json
+```
+
+The file is plain JSON; you can back it up or copy it to another Mac. rackTTY stores no passwords or keys.
+
+## Tests
+
+```bash
+cd src-tauri && cargo test   # Rust unit tests (probe, ssh command line)
+npx tsc --noEmit             # frontend type check
+```
+
 ## Layout
 
 ```
 index.html, src/     frontend (TypeScript, Vite)
+  main.ts            terminal and session switching
+  sidebar.ts         host list, add/edit/delete dialog
+  status.ts          reachability badges
 src-tauri/           Rust backend (Tauri app, PTY handling)
-  src/lib.rs         app setup
+  src/lib.rs         app setup and commands
+  src/pty.rs         local shell or ssh on a PTY
+  src/hosts.rs       hosts.json load/save
+  src/probe.rs       TCP reachability probe
   tauri.conf.json    window and bundle config
 ```
 
