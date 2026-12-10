@@ -1,0 +1,11 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  color: #ccc;
+}
+
+#app {
+  height: 100%;
+}
