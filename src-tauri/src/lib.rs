@@ -6,8 +6,10 @@ use pty::PtyState;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 
-/// Start the shell. The frontend calls this once, after it has measured
-/// the terminal, so the PTY starts at the right size. `on_output` and
+/// Start a session: the local shell, or `ssh` to a saved host when `target`
+/// is given. The frontend calls this after it has measured the terminal, so
+/// the PTY starts at the right size, and again each time the user picks
+/// another entry in the sidebar (the previous session is shut down first). `on_output` and
 /// `on_exit` are Tauri channels: streaming pipes from Rust to one JS callback,
 /// cheaper than global events for high-volume data like terminal output.
 ///
@@ -18,18 +20,19 @@ use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 fn pty_spawn(
     app: AppHandle,
     state: State<PtyState>,
+    target: Option<pty::SshTarget>,
     rows: u16,
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Option<u32>>,
 ) -> Result<u32, String> {
-    // A page reload in dev calls this again with fresh channels; stop the old
-    // shell first so it doesn't linger.
+    // Switching hosts (or a page reload in dev) calls this again with fresh
+    // channels; stop the old session first so it doesn't linger.
     pty::shutdown(&state);
     // Hold the lock while spawning so two calls can't race.
     let mut slot = state.0.lock().map_err(|e| e.to_string())?;
-    let session =
-        pty::spawn_shell(app.clone(), rows, cols, on_output, on_exit).map_err(|e| e.to_string())?;
+    let session = pty::spawn_session(app.clone(), target.as_ref(), rows, cols, on_output, on_exit)
+        .map_err(|e| e.to_string())?;
     let pid = session.child.process_id().unwrap_or(0);
     *slot = Some(session);
     Ok(pid)
@@ -86,12 +89,7 @@ pub fn run() {
         // Register app-wide state; any command can ask for it via State<PtyState>.
         .manage(PtyState::default())
         .invoke_handler(tauri::generate_handler![
-            pty_spawn,
-            pty_write,
-            pty_resize,
-            hosts_list,
-            hosts_save,
-            host_probe
+            pty_spawn, pty_write, pty_resize, hosts_list, hosts_save, host_probe
         ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())

@@ -5,11 +5,11 @@
 //! the shell, and we hold the *master* end to read its output and write input.
 
 use std::io::{Read, Write};
-use std::sync::mpsc::{self, Sender};
 use std::sync::Mutex;
+use std::sync::mpsc::{self, Sender};
 use std::thread;
 
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager};
 
@@ -43,14 +43,59 @@ fn user_shell() -> String {
         .unwrap_or_else(|| "/bin/zsh".to_string())
 }
 
-/// Open a PTY at the given size and start the user's login shell on it.
-pub fn spawn_shell(
+/// What to run on the PTY.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshTarget {
+    pub host: String,
+    pub port: u16,
+    /// Empty means "let ssh decide" (ssh config or the local user name).
+    #[serde(default)]
+    pub user: String,
+}
+
+/// The command line for a target: the user's login shell, or `ssh` to a host.
+///
+/// SSH uses the system `ssh` binary, not a Rust SSH library, so everything in
+/// ~/.ssh/config (aliases, ProxyJump, keys, agent, known_hosts) works exactly
+/// as it does in Terminal.app. Password and host-key prompts appear in the
+/// terminal like any other output.
+fn command_for(target: Option<&SshTarget>) -> anyhow::Result<CommandBuilder> {
+    let Some(t) = target else {
+        let mut cmd = CommandBuilder::new(user_shell());
+        // `-l` = login shell, so ~/.zprofile etc. run like in Terminal.app.
+        cmd.arg("-l");
+        return Ok(cmd);
+    };
+    // The frontend validates these too; check again here because a value
+    // starting with '-' would be read by ssh as an option.
+    if t.host.is_empty() || t.host.starts_with('-') || t.host.chars().any(char::is_whitespace) {
+        anyhow::bail!("invalid host name {:?}", t.host);
+    }
+    if t.user.starts_with('-') || t.user.contains('@') || t.user.chars().any(char::is_whitespace) {
+        anyhow::bail!("invalid user name {:?}", t.user);
+    }
+    let dest = if t.user.is_empty() {
+        t.host.clone()
+    } else {
+        format!("{}@{}", t.user, t.host)
+    };
+    let mut cmd = CommandBuilder::new("ssh");
+    cmd.args(["-p", &t.port.to_string(), "--", &dest]);
+    Ok(cmd)
+}
+
+/// Open a PTY at the given size and start the target on it: the user's login
+/// shell when `target` is None, otherwise `ssh` to that host.
+pub fn spawn_session(
     app: AppHandle,
+    target: Option<&SshTarget>,
     rows: u16,
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Option<u32>>,
 ) -> anyhow::Result<PtySession> {
+    let mut cmd = command_for(target)?;
     let pair = native_pty_system().openpty(PtySize {
         rows,
         cols,
@@ -58,9 +103,6 @@ pub fn spawn_shell(
         pixel_height: 0,
     })?;
 
-    let mut cmd = CommandBuilder::new(user_shell());
-    // `-l` = login shell, so ~/.zprofile etc. run like in Terminal.app.
-    cmd.arg("-l");
     cmd.env("TERM", "xterm-256color");
     // xterm.js renders 24-bit color; tools check this to use it.
     cmd.env("COLORTERM", "truecolor");
@@ -165,7 +207,11 @@ fn spawn_writer(mut writer: Box<dyn Write + Send>) -> Sender<Vec<u8>> {
     thread::spawn(move || {
         // `rx` yields messages until every Sender is dropped.
         for bytes in rx {
-            if writer.write_all(&bytes).and_then(|_| writer.flush()).is_err() {
+            if writer
+                .write_all(&bytes)
+                .and_then(|_| writer.flush())
+                .is_err()
+            {
                 break; // shell is gone
             }
         }
@@ -194,5 +240,50 @@ pub fn shutdown(state: &PtyState) {
         let _ = s.child.wait();
         // Dropping `s` closes the master, which hangs up anything else still
         // attached to the PTY (e.g. a vim the shell started).
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn argv(t: &SshTarget) -> Vec<String> {
+        command_for(Some(t))
+            .unwrap()
+            .get_argv()
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn target(host: &str, port: u16, user: &str) -> SshTarget {
+        SshTarget {
+            host: host.into(),
+            port,
+            user: user.into(),
+        }
+    }
+
+    #[test]
+    fn ssh_with_user_and_port() {
+        assert_eq!(
+            argv(&target("r630.lan", 2222, "root")),
+            ["ssh", "-p", "2222", "--", "root@r630.lan"]
+        );
+    }
+
+    #[test]
+    fn ssh_without_user() {
+        assert_eq!(
+            argv(&target("10.0.0.5", 22, "")),
+            ["ssh", "-p", "22", "--", "10.0.0.5"]
+        );
+    }
+
+    #[test]
+    fn rejects_option_like_values() {
+        assert!(command_for(Some(&target("-oProxyCommand=x", 22, ""))).is_err());
+        assert!(command_for(Some(&target("host", 22, "-x"))).is_err());
+        assert!(command_for(Some(&target("a b", 22, ""))).is_err());
     }
 }
