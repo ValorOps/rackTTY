@@ -1,3 +1,4 @@
+mod hosts;
 mod pty;
 
 use pty::PtyState;
@@ -55,6 +56,17 @@ fn pty_resize(state: State<PtyState>, rows: u16, cols: u16) -> Result<(), String
     }
 }
 
+/// Saved hosts for the sidebar (see hosts.rs).
+#[tauri::command]
+fn hosts_list(app: AppHandle) -> Result<Vec<hosts::Host>, String> {
+    hosts::load(&app).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn hosts_save(app: AppHandle, hosts: Vec<hosts::Host>) -> Result<(), String> {
+    hosts::save(&app, hosts).map_err(|e| e.to_string())
+}
+
 // Shared entry point. `main.rs` calls `run()` on desktop; keeping the app in
 // a library crate is the Tauri 2 convention so mobile targets can reuse it.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -62,7 +74,13 @@ pub fn run() {
     tauri::Builder::default()
         // Register app-wide state; any command can ask for it via State<PtyState>.
         .manage(PtyState::default())
-        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize])
+        .invoke_handler(tauri::generate_handler![
+            pty_spawn,
+            pty_write,
+            pty_resize,
+            hosts_list,
+            hosts_save
+        ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
