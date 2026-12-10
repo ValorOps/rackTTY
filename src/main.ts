@@ -5,6 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { Sidebar, Target } from "./sidebar";
 import { hostLabel } from "./hosts";
 import { StatusPoller } from "./status";
+import { CommandTracker } from "./commands";
 
 const container = document.getElementById("terminal")!;
 
@@ -25,6 +26,9 @@ fit.fit();
 // Refit whenever the container changes size (window resize, later split panes).
 new ResizeObserver(() => fit.fit()).observe(container);
 term.focus();
+
+// Command start/finish markers from the shell integration (RKTTY-23).
+const commands = new CommandTracker(term);
 
 let running = false;
 /**
@@ -50,6 +54,7 @@ function connect(target: Target): void {
   sidebar.setActive(id);
 
   term.reset(); // fresh screen and modes for the new session
+  commands.reset();
   if (target.kind === "host") {
     term.write(`\x1b[2mConnecting to ${target.host.name} (${hostLabel(target.host)})…\x1b[0m\r\n`);
   }
@@ -59,6 +64,7 @@ function connect(target: Target): void {
   const onOutput = new Channel<ArrayBuffer | number[]>();
   onOutput.onmessage = (chunk) => {
     if (gen !== generation) return;
+    commands.noteOutput();
     term.write(new Uint8Array(chunk));
   };
 
