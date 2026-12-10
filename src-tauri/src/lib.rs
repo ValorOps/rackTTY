@@ -1,4 +1,5 @@
 mod hosts;
+mod probe;
 mod pty;
 
 use pty::PtyState;
@@ -67,6 +68,16 @@ fn hosts_save(app: AppHandle, hosts: Vec<hosts::Host>) -> Result<(), String> {
     hosts::save(&app, hosts).map_err(|e| e.to_string())
 }
 
+/// TCP probe for a sidebar badge. `async` + `spawn_blocking` keeps the
+/// (possibly 2 s) blocking connect off the main thread, and lets the frontend
+/// probe many hosts at once.
+#[tauri::command]
+async fn host_probe(host: String, port: u16) -> Result<probe::ProbeResult, String> {
+    tauri::async_runtime::spawn_blocking(move || probe::probe(&host, port))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 // Shared entry point. `main.rs` calls `run()` on desktop; keeping the app in
 // a library crate is the Tauri 2 convention so mobile targets can reuse it.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -79,7 +90,8 @@ pub fn run() {
             pty_write,
             pty_resize,
             hosts_list,
-            hosts_save
+            hosts_save,
+            host_probe
         ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())

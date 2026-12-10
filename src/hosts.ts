@@ -24,3 +24,14 @@ export function hostLabel(h: Host): string {
   const port = h.port && h.port !== 22 ? `:${h.port}` : "";
   return `${user}${h.host}${port}`;
 }
+
+/** Result of one reachability probe. Matches `ProbeResult` in probe.rs. */
+export interface ProbeResult {
+  up: boolean;
+  ms: number | null;
+  error: string | null;
+}
+
+export function probeHost(h: Host): Promise<ProbeResult> {
+  return invoke<ProbeResult>("host_probe", { host: h.host, port: h.port });
+}

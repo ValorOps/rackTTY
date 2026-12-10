@@ -3,6 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { Sidebar } from "./sidebar";
+import { StatusPoller } from "./status";
 
 const container = document.getElementById("terminal")!;
 
@@ -65,5 +66,9 @@ invoke<number>("pty_spawn", { rows: term.rows, cols: term.cols, onOutput, onExit
 // only highlights the entry.
 const sidebar = new Sidebar({
   onSelect: (target) => sidebar.setActive(target.kind === "local" ? "local" : target.host.id),
+  onHostsChanged: (hosts) => status.setHosts(hosts),
 });
+// Live up/down badges for the saved hosts.
+const status = new StatusPoller((id) => sidebar.badgeFor(id));
+status.start();
 sidebar.load();
