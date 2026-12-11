@@ -2,7 +2,7 @@
 
 A host-first terminal for sysadmins and MSP techs. Built with Tauri 2 (Rust backend), a vanilla TypeScript + Vite frontend, xterm.js for rendering and portable-pty for the pseudo-terminal.
 
-Status: early development. Milestone 1 (local shell in a window) and Milestone 2 (host sidebar with live status) are done. macOS first, Windows next.
+Status: early development. Milestone 1 (local shell in a window), Milestone 2 (host sidebar with live status) and Milestone 3 (heartbeat line) are done. macOS first, Windows next.
 
 ## Prerequisites (macOS)
 
@@ -58,10 +58,28 @@ Hosts are saved to `hosts.json` in the app data folder. On macOS that is:
 
 The file is plain JSON; you can back it up or copy it to another Mac. rackTTY stores no passwords or keys.
 
+## The heartbeat line
+
+A thin line along the top of the terminal shows whether the session is doing something:
+
+| Line | Meaning |
+| --- | --- |
+| dim grey, or none | at the prompt, nothing running |
+| green pulse | output is arriving right now |
+| green | a command is running and went quiet only briefly |
+| amber | a command has printed nothing for 5 seconds |
+| red | a command has printed nothing for 30 seconds; it may be stuck |
+| breathing violet | a password prompt is waiting for you |
+
+Hover the line for the reason (for example "no output for 42s"). Try `sleep 60` to see it go green, amber, then red.
+
+Amber and red need to know when a command starts and ends. For the local shell rackTTY gets that from zsh: it starts zsh with `ZDOTDIR` pointing at a small shim (`src-tauri/shell-integration/zsh/.zshenv`) that loads your own startup files and adds OSC 133 prompt markers. Nothing in your home folder changes. Password prompts are detected from the terminal's echo setting, so they also work for `ssh` and `sudo`. In `ssh` sessions, other shells, and full-screen programs like `vim` or `htop`, the line only reacts to output and never turns amber or red. The pulse respects the macOS "Reduce motion" setting.
+
 ## Tests
 
 ```bash
-cd src-tauri && cargo test   # Rust unit tests (probe, ssh command line)
+cd src-tauri && cargo test   # Rust unit tests (probe, ssh command line, shell integration)
+npm test                     # heartbeat state machine tests
 npx tsc --noEmit             # frontend type check
 ```
 
@@ -72,11 +90,17 @@ index.html, src/     frontend (TypeScript, Vite)
   main.ts            terminal and session switching
   sidebar.ts         host list, add/edit/delete dialog
   status.ts          reachability badges
+  commands.ts        command state from OSC 133 markers
+  beat.ts            heartbeat state machine
+  heartbeat.ts       draws the heartbeat line
+tests/               frontend unit tests (node --test)
 src-tauri/           Rust backend (Tauri app, PTY handling)
   src/lib.rs         app setup and commands
   src/pty.rs         local shell or ssh on a PTY
   src/hosts.rs       hosts.json load/save
   src/probe.rs       TCP reachability probe
+  src/shell_integration.rs  zsh ZDOTDIR shim setup
+  shell-integration/ zsh shim with OSC 133 hooks
   tauri.conf.json    window and bundle config
 ```
 
