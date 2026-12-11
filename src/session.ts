@@ -1,17 +1,38 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import { Target } from "./sidebar";
 import { hostLabel } from "./hosts";
 import { CommandTracker } from "./commands";
 import { BeatMonitor, BeatReading } from "./heartbeat";
+import { looksLikeSecretPrompt } from "./beat";
 
 export interface SessionEvents {
   /** The session's heartbeat changed. */
   onBeat: (s: Session, r: BeatReading) => void;
   /** A command finished, with its exit status and how long it ran. */
   onCommandFinished: (s: Session, exit: number | null, ms: number) => void;
+  /** The terminal got keyboard focus. */
+  onFocus?: (s: Session) => void;
+  /** The shell or ssh exited. */
+  onExit?: (s: Session) => void;
 }
+
+export interface SessionOptions {
+  /** Unique key; defaults to the sidebar id (`keyFor`). Drawers and floats set their own. */
+  key?: string;
+  /** Sidebar entry this session belongs to; defaults to the key. */
+  owner?: string;
+  /** Name in notifications; defaults to the target's name. */
+  label?: string;
+  /** Typed at the first prompt (drawers and tool floats, RKTTY-45/47). */
+  command?: string;
+}
+
+/** With no shell integration there's no prompt marker: type the command once
+ * output has been quiet this long. */
+const COMMAND_QUIET_MS = 1500;
 
 /** The sidebar id for a target: "local" or the host's id. */
 export function keyFor(target: Target): string {
@@ -26,7 +47,9 @@ export function keyFor(target: Target): string {
  */
 export class Session {
   readonly key: string;
+  readonly owner: string;
   readonly el: HTMLElement;
+  readonly search = new SearchAddon();
   readonly term: Terminal;
   readonly commands: CommandTracker;
   readonly beat: BeatMonitor;
@@ -40,13 +63,18 @@ export class Session {
    */
   private generation = 0;
   private starting = false;
+  /** Command still to type for this run (see SessionOptions.command). */
+  private pending = "";
+  private pendingTimer: number | undefined;
 
   constructor(
     public target: Target,
     container: HTMLElement,
     private events: SessionEvents,
+    private opts: SessionOptions = {},
   ) {
-    this.key = keyFor(target);
+    this.key = opts.key ?? keyFor(target);
+    this.owner = opts.owner ?? this.key;
     this.el = document.createElement("div");
     this.el.className = "term";
     this.el.hidden = true;
@@ -56,16 +84,21 @@ export class Session {
       fontFamily: 'Menlo, Monaco, "SF Mono", "Courier New", monospace',
       fontSize: 13,
       cursorBlink: true,
+      // Search highlights (RKTTY-41) use the decoration API.
+      allowProposedApi: true,
       // Placeholder dark theme; real theming comes later.
       theme: { background: "#000000", foreground: "#cccccc", cursor: "#cccccc" },
     });
     // FitAddon computes rows/cols from the element's pixel size.
     this.term.loadAddon(this.fit);
+    this.term.loadAddon(this.search);
     this.term.open(this.el);
+    this.term.textarea?.addEventListener("focus", () => this.events.onFocus?.(this));
 
     // Command start/finish markers from the shell integration (RKTTY-23).
     this.commands = new CommandTracker(this.term);
     this.commands.onFinish = (exit, ms) => this.events.onCommandFinished(this, exit, ms);
+    this.commands.onPrompt = () => this.typePending();
     this.beat = new BeatMonitor(
       this.term,
       this.commands,
@@ -90,14 +123,32 @@ export class Session {
   }
 
   get name(): string {
+    if (this.opts.label) return this.opts.label;
     return this.target.kind === "local" ? (this.target.name ?? "Local shell") : this.target.host.name;
   }
 
-  /** Make this the visible session. */
-  show(): void {
+  get visible(): boolean {
+    return !this.el.hidden && this.el.isConnected && !!this.el.offsetParent;
+  }
+
+  /** Make this the visible session in its pane. */
+  show(focus = true): void {
     this.el.hidden = false;
     this.refit();
+    if (focus) this.term.focus();
+  }
+
+  focus(): void {
     this.term.focus();
+  }
+
+  /** Type the pending command (once), when the shell is ready for it. */
+  private typePending(): void {
+    window.clearTimeout(this.pendingTimer);
+    if (!this.pending || this.ptyId === null) return;
+    const cmd = this.pending;
+    this.pending = "";
+    void invoke("pty_write", { id: this.ptyId, data: `${cmd}\r` });
   }
 
   hide(): void {
@@ -118,6 +169,7 @@ export class Session {
 
     this.term.reset(); // fresh screen and modes for the new run
     this.commands.reset();
+    this.pending = this.opts.command?.trim() ?? "";
     this.beat.setSession(null);
     if (target.kind === "host") {
       this.term.write(`\x1b[2mConnecting to ${target.host.name} (${hostLabel(target.host)})…\x1b[0m\r\n`);
@@ -129,6 +181,17 @@ export class Session {
     onOutput.onmessage = (chunk) => {
       if (gen !== this.generation) return;
       this.commands.noteOutput();
+      // A host without shell integration sends no prompt marker: type the
+      // command once output goes quiet instead, unless it's asking for a
+      // password (ssh's own prompt, before the login shell starts).
+      if (this.pending && target.kind === "host" && !target.host.shellIntegration) {
+        window.clearTimeout(this.pendingTimer);
+        this.pendingTimer = window.setTimeout(() => {
+          if (gen !== this.generation) return;
+          if (looksLikeSecretPrompt(this.beat.beforeCursor()) || /\(yes\/no[^)]*\)\?\s*$/.test(this.beat.beforeCursor())) return;
+          this.typePending();
+        }, COMMAND_QUIET_MS);
+      }
       // Re-evaluate after xterm.js has parsed the chunk, so any OSC 133 marker
       // in it has updated the command state first.
       this.term.write(new Uint8Array(chunk), () => this.beat.render());
@@ -144,6 +207,7 @@ export class Session {
       const detail = code ? ` (exit code ${code})` : "";
       const what = target.kind === "host" ? `connection to ${target.host.name} closed` : "process exited";
       this.term.write(`\r\n\x1b[2m[${what}${detail}; click it in the sidebar to start again]\x1b[0m\r\n`);
+      this.events.onExit?.(this);
     };
 
     const sshTarget =
@@ -184,6 +248,7 @@ export class Session {
   /** End the shell (if running) and free the terminal. */
   dispose(): void {
     this.generation++; // ignore anything the old run still sends
+    window.clearTimeout(this.pendingTimer);
     if (this.ptyId !== null) void invoke("pty_kill", { id: this.ptyId });
     this.ptyId = null;
     this.beat.setSession(null);

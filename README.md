@@ -2,7 +2,7 @@
 
 A host-first terminal for sysadmins and MSP techs. Built with Tauri 2 (Rust backend), a vanilla TypeScript + Vite frontend, xterm.js for rendering and portable-pty for the pseudo-terminal.
 
-Status: early development. Milestone 1 (local shell in a window), Milestone 2 (host sidebar with live status) and Milestone 3 (heartbeat line) are done. Milestone 4 (background sessions and host glow) is in testing. macOS first, Windows next.
+Status: early development. Milestone 1 (local shell in a window), Milestone 2 (host sidebar with live status) and Milestone 3 (heartbeat line) are done. Milestone 4 (background sessions and host glow) and Milestone 5 (find, Keep Awake, smarter status, ssh config import, drawers, per-host layouts, tool floats) are in testing. macOS first, Windows next.
 
 ## Prerequisites (macOS)
 
@@ -47,7 +47,8 @@ The sidebar on the left lists **Local shell** and your saved hosts.
 - **Edit or delete** with the pencil that appears when you hover a host. Delete asks for a second click.
 - **Connect** by clicking a host. The terminal switches to `ssh` to that host. Other sessions keep running in the background: click a host again to go back to its session (or to reconnect if it ended). Hover a host with an open session and click **×** to close it.
 - **Track commands on this host** (in the add/edit dialog, on by default) loads rackTTY's shell integration over SSH so the heartbeat works there too; see below. Turn it off for switches, firewalls and other devices whose login isn't a bash or zsh shell, or the connection will close straight away.
-- **Status badge**: every 5 seconds rackTTY opens a TCP connection to each host's SSH port. Green means it answered, red means it didn't (hover for the reason), grey means not checked yet.
+- **Import** reads `~/.ssh/config` (and the files it `Include`s) and lists its `Host` aliases, skipping wildcard entries and ones already in the sidebar. Tick the ones you want. An imported host connects by its alias, so ssh still applies the rest of its config; its status check goes to the alias's `HostName`.
+- **Status badge**: every 5 seconds, and again as soon as rackTTY comes to the front, it connects to each host's SSH port and reads the server's greeting (before any login). Green means sshd answered, amber means the port is open but it isn't answering as SSH, red means no answer (hover for the reason and the SSH version), grey means not checked yet. A ring around the badge means you have a session open to that host. If the host name is an alias that doesn't resolve by itself, set **Status check → Check address** in the host dialog.
 
 Connecting runs the system `ssh` command, so everything in `~/.ssh/config` (aliases, `ProxyJump`, keys, the SSH agent, `known_hosts`) works the same as in Terminal.app. Password and host-key prompts appear in the terminal.
 
@@ -93,19 +94,39 @@ RACKTTY_SHELL_INTEGRATION=0 /Applications/rackTTY.app/Contents/MacOS/racktty
 
 zsh then starts with your normal startup files only, and the line falls back to reacting to output.
 
+## Find, drawers and tools
+
+| Keys | What it does |
+| --- | --- |
+| ⌘F | Find in the focused terminal's scrollback. Enter goes to the next older match, Shift+Enter to the next newer one, Esc closes. |
+| ⌘B | Bottom drawer: a second terminal under the main one. Press again inside it to close it. |
+| ⌘\\ | Right drawer. |
+| ⌘⌥1 to ⌘⌥9 | Open or hide a tool float. |
+
+Drawers belong to the host you're on, keep running while closed, and have their own heartbeat line. By default a drawer is a shell on this Mac. In the host dialog, **Drawers** sets what each drawer runs for that host (for example `journalctl -f` on the host in the bottom drawer, `htop` on the right), and whether it opens when you connect. Typing `exit` in a drawer closes it.
+
+**Tools** (sidebar footer) are named commands that open in a floating terminal over the current session, on this Mac or on the host you're looking at. Hiding a float leaves it running, so it's ready the next time you press its key. rackTTY starts with `top` (⌘⌥1) and `df -h` (⌘⌥2) as examples.
+
+**Awake** (sidebar footer) keeps the Mac from idle-sleeping: off, on while rackTTY is open, or only while a command is running in any session. It uses macOS's `caffeinate` and lets go when rackTTY quits. Closing a laptop lid still sleeps it.
+
 ## Tests
 
 ```bash
 cd src-tauri && cargo test   # Rust unit tests (probe, ssh command line, shell integration)
 npm test                     # heartbeat state machine and command classification tests
 npx tsc --noEmit             # frontend type check
+node tests/e2e/run.cjs       # UI checks in Chromium against a fake backend (needs Playwright)
 ```
 
 ## Layout
 
 ```
 index.html, src/     frontend (TypeScript, Vite)
-  main.ts            sessions: open, switch, close
+  main.ts            workspaces: sessions, drawers, tool floats, hotkeys
+  find.ts            find in scrollback
+  awake.ts           Keep Awake control
+  tools.ts           tool floats: list and dialog
+  importer.ts        import hosts from ~/.ssh/config
   session.ts         one terminal + PTY + heartbeat per session
   attention.ts       needs-you hoisting and notifications
   sidebar.ts         host list, add/edit/delete dialog
@@ -115,11 +136,14 @@ index.html, src/     frontend (TypeScript, Vite)
   heartbeat.ts       per-session heartbeat, draws the line
   interactive.ts     which command lines are interactive programs
 tests/               frontend unit tests (node --test)
+  e2e/               UI checks with a fake Tauri backend
 src-tauri/           Rust backend (Tauri app, PTY handling)
   src/lib.rs         app setup and commands
   src/pty.rs         local shell or ssh on a PTY
   src/hosts.rs       hosts.json load/save
-  src/probe.rs       TCP reachability probe
+  src/probe.rs       reachability probe and SSH greeting
+  src/ssh_config.rs  reads ~/.ssh/config for the import
+  src/keep_awake.rs  caffeinate power assertion
   src/shell_integration.rs  zsh shim setup, SSH bootstrap
   shell-integration/ zsh and bash OSC 133 hooks
   tauri.conf.json    window and bundle config

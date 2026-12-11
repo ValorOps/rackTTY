@@ -69,7 +69,8 @@ export class BeatMonitor {
   }
 
   /** The text on the cursor's line up to the cursor. */
-  private beforeCursor(): string {
+  /** Text on the cursor's line, left of the cursor. */
+  beforeCursor(): string {
     const buf = this.term.buffer.active;
     const line = buf.getLine(buf.baseY + buf.cursorY);
     return line ? line.translateToString(false, 0, buf.cursorX) : "";
@@ -97,9 +98,10 @@ export class BeatMonitor {
  * showing the visible session's heartbeat. It sits in the terminal's padding,
  * outside the character grid, so it never covers text.
  */
-export function paintLine(el: HTMLElement, r: BeatReading): void {
-  el.className = `beat-${r.state}`;
-  el.title = r.tooltip;
+export function paintLine(el: HTMLElement, r: BeatReading | null): void {
+  for (const c of [...el.classList]) if (c.startsWith("beat-") && c !== "beat-line") el.classList.remove(c);
+  el.classList.add(`beat-${r?.state ?? "ended"}`);
+  el.title = r?.tooltip ?? "";
 }
 
 function seconds(ms: number): string {

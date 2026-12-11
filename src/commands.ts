@@ -31,6 +31,8 @@ export class CommandTracker {
   lastOutputAt = 0;
   /** Called when a command finishes, with its exit status and how long it ran. */
   onFinish: ((exit: number | null, ms: number) => void) | null = null;
+  /** Called each time the shell shows a prompt. */
+  onPrompt: (() => void) | null = null;
 
   constructor(term: Terminal) {
     // OSC 133 is "semantic prompt" marking. Returning true tells xterm.js the
@@ -68,6 +70,7 @@ export class CommandTracker {
         this.phase = "prompt";
         this.commandStartedAt = 0;
         this.interactive = false;
+        if (kind === "A") this.onPrompt?.();
         break;
       case "C": // command started; our hooks add "cmdline=<the command line>"
         this.phase = "running";

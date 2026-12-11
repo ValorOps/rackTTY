@@ -9,7 +9,8 @@ const root = path.resolve(__dirname, "../..");
 const PORT = 1499;
 
 async function main() {
-  const vite = spawn("npx", ["vite", "--port", String(PORT), "--strictPort"], { cwd: root, stdio: "pipe" });
+  // Run vite directly (not through npx) so kill() stops the server itself.
+  const vite = spawn(process.execPath, [path.join(root, "node_modules/vite/bin/vite.js"), "--port", String(PORT), "--strictPort"], { cwd: root, stdio: "pipe" });
   await new Promise((res, rej) => {
     vite.stdout.on("data", (d) => String(d).includes("Local") && res());
     vite.on("exit", (c) => rej(new Error(`vite exited ${c}`)));

@@ -45,19 +45,20 @@ export class Attention {
 
   /** You opened the session: put its host back in place. */
   visited(s: Session): void {
-    this.sidebar.setNeedsYou(s.key, false);
+    this.sidebar.setNeedsYou(s.owner, false);
   }
 
   /** The session was closed. */
   forget(key: string): void {
-    this.last.delete(key);
+    for (const k of [...this.last.keys()]) if (k === key || k.startsWith(`${key}#`)) this.last.delete(k);
     this.sidebar.setNeedsYou(key, false);
   }
 
   private flag(s: Session, message: string): void {
     const focused = document.hasFocus();
     if (focused && this.isVisible(s)) return; // you're already looking at it
-    if (!this.isVisible(s)) this.sidebar.setNeedsYou(s.key, true);
+    // A drawer or tool float lights up the sidebar entry it belongs to.
+    if (!this.isVisible(s)) this.sidebar.setNeedsYou(s.owner, true);
     if (!focused) void this.notify(s.name, message);
   }
 

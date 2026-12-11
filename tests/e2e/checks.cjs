@@ -1,9 +1,10 @@
 // UI checks for tests/e2e/run.cjs. Each gets a fresh page with the app loaded.
 const assert = require("node:assert/strict");
 
-/** Type into the visible terminal. */
+/** Type into the focused terminal (the main one if none has focus). */
 async function type(page, text) {
-  await page.locator(".term:not([hidden]) .xterm-helper-textarea").focus();
+  const inTerm = await page.evaluate(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
+  if (!inTerm) await page.locator("#terminal .term:not([hidden]) .xterm-helper-textarea").focus();
   await page.keyboard.type(text);
 }
 async function enter(page, cmd) {
@@ -45,6 +46,151 @@ module.exports = {
     await entry(page, "local").hover();
     await plus.click();
     await entry(page, "local-2").waitFor();
+  },
+
+  async "find in scrollback counts and steps through matches"(page) {
+    await enter(page, "seq 60");
+    await page.waitForFunction(() => document.querySelector(".term:not([hidden]) .xterm-rows").innerText.includes("line 60"));
+    await page.keyboard.press("Meta+f");
+    await page.locator("#find-input").waitFor();
+    await page.keyboard.type("line 4");
+    // "line 4" and "line 40" to "line 49".
+    await page.waitForFunction(() => /^\d+ of 11$/.test(document.getElementById("find-count").textContent));
+    const first = await page.locator("#find-count").textContent();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((f) => document.getElementById("find-count").textContent !== f, first);
+    await page.keyboard.type("x");
+    await page.waitForFunction(() => document.getElementById("find-count").textContent === "No matches");
+    await page.keyboard.press("Escape");
+    await page.locator("#find-bar").waitFor({ state: "hidden" });
+    // Keys go back to the terminal, not the shell getting a stray ⌘F.
+    const focused = await page.evaluate(() => document.activeElement.classList.contains("xterm-helper-textarea"));
+    assert.ok(focused);
+  },
+
+  async "keep awake cycles and follows running commands"(page) {
+    const btn = page.locator("#awake-btn");
+    const awake = () => page.evaluate(() => window.__mock.awake);
+    await btn.click();
+    assert.equal(await btn.textContent(), "Awake: on");
+    assert.equal(await awake(), true);
+    await btn.click();
+    assert.equal(await btn.textContent(), "Awake: running");
+    await page.waitForFunction(() => window.__mock.awake === false);
+    await enter(page, "sleep 2");
+    await page.waitForFunction(() => window.__mock.awake === true);
+    await page.waitForFunction(() => window.__mock.awake === false, null, { timeout: 5000 });
+    await btn.click();
+    assert.equal(await btn.textContent(), "Awake: off");
+    // Remembered across launches.
+    assert.equal(await page.evaluate(() => localStorage.getItem("racktty.keepAwake")), "off");
+  },
+
+  async "host status tells ssh from an open port and shows connected"(page) {
+    const badge = (id) => entry(page, id).locator(".badge");
+    await page.waitForFunction(() => document.querySelector('.host[data-id="h1"] .badge').classList.contains("up"));
+    assert.match(await badge("h1").getAttribute("title"), /SSH up in 2 ms: OpenSSH_9.6p1/);
+    await page.click("#add-host");
+    await page.fill("input[name=name]", "web");
+    await page.fill("input[name=host]", "10.0.0.80");
+    await page.click("#host-form button.primary");
+    const id = await page.evaluate(() => window.__mock.hosts.find((h) => h.name === "web").id);
+    await page.waitForFunction((id) => document.querySelector(`.host[data-id="${id}"] .badge`).classList.contains("open"), id);
+    assert.match(await badge(id).getAttribute("title"), /open but isn't SSH.*HTTP\/1.1 400/);
+    await entry(page, "h1").click();
+    await page.waitForFunction(() => document.querySelector('.host[data-id="h1"] .badge').classList.contains("connected"));
+    assert.match(await badge("h1").getAttribute("title"), /^Connected\. SSH up/);
+    // Badges survive the list redrawing (here: opening another local shell).
+    await entry(page, "local").hover();
+    await entry(page, "local").locator(".host-edit").click();
+    await entry(page, "local-2").waitFor();
+    assert.ok(await badge("h1").evaluate((b) => b.classList.contains("up") && b.classList.contains("connected")));
+  },
+
+  async "imports hosts from ssh config"(page) {
+    await page.click("#import-hosts");
+    await page.locator("#import-list li").first().waitFor();
+    const rows = await page.locator("#import-list li").allInnerTexts();
+    assert.equal(rows.length, 3);
+    assert.ok(await page.locator("#import-list li", { hasText: "R630" }).locator("input").isDisabled());
+    await page.locator("#import-list li", { hasText: "nas" }).locator("input").check();
+    assert.equal(await page.locator("#import-ok").textContent(), "Import 1");
+    await page.click("#import-ok");
+    await page.locator("#import-dialog").waitFor({ state: "hidden" });
+    const nas = await page.evaluate(() => window.__mock.hosts.find((h) => h.name === "nas"));
+    assert.equal(nas.host, "nas");
+    assert.equal(nas.checkHost, "10.0.0.40");
+    assert.equal(nas.user, "");
+    await page.waitForFunction((id) => document.querySelector(`.host[data-id="${id}"] .badge`)?.classList.contains("up"), nas.id);
+    assert.match(await entry(page, nas.id).locator(".badge").getAttribute("title"), /checked 10\.0\.0\.40/);
+  },
+
+  async "drawers open, run their own shell and close"(page) {
+    await page.keyboard.press("Meta+b");
+    await page.locator("#drawer-bottom .term:not([hidden]) .xterm").waitFor();
+    assert.ok(await page.evaluate(() => document.getElementById("workspace").classList.contains("with-bottom")));
+    await enter(page, "echo in-drawer");
+    await page.waitForFunction(() => document.querySelector("#drawer-bottom .term:not([hidden]) .xterm-rows").innerText.includes("in-drawer"));
+    const main = await page.locator("#terminal .term:not([hidden]) .xterm-rows").innerText();
+    assert.ok(!main.includes("in-drawer"));
+    // From inside the drawer, ⌘B closes it and goes back to the main shell.
+    await page.keyboard.press("Meta+b");
+    await page.locator("#drawer-bottom").waitFor({ state: "hidden" });
+    await page.keyboard.press("Meta+Backslash");
+    await page.locator("#drawer-right .term:not([hidden]) .xterm").waitFor();
+    // Reopening the bottom drawer finds the same shell, still running.
+    await page.keyboard.press("Meta+b");
+    await page.waitForFunction(() => document.querySelector("#drawer-bottom .term:not([hidden]) .xterm-rows")?.innerText.includes("in-drawer"));
+    // Each workspace has its own drawers.
+    await entry(page, "h2").click();
+    await page.locator("#drawer-bottom").waitFor({ state: "hidden" });
+  },
+
+  async "a host's layout opens its drawers on connect"(page) {
+    await entry(page, "h2").hover();
+    await entry(page, "h2").locator(".host-edit").click();
+    await page.click("#layout-section summary");
+    await page.fill("input[name=bottomCommand]", "echo from-layout");
+    await page.check("input[name=bottomOnHost]");
+    await page.check("input[name=bottomOpen]");
+    await page.click("#host-form button.primary");
+    const layout = await page.evaluate(() => window.__mock.hosts.find((h) => h.id === "h2").layout);
+    assert.deepEqual(layout, { bottom: { command: "echo from-layout", onHost: true, open: true }, right: null });
+    await entry(page, "h2").click();
+    await page.waitForFunction(() => document.querySelector("#drawer-bottom .term:not([hidden]) .xterm-rows")?.innerText.includes("from-layout"));
+    const targets = await page.evaluate(() => [...window.__mock.sessions.values()].map((s) => s.target?.host ?? "local"));
+    assert.deepEqual(targets.filter((t) => t === "10.0.0.21").length, 2);
+  },
+
+  async "tool floats open with a hotkey and stay warm"(page) {
+    await entry(page, "h1").click();
+    await page.waitForTimeout(100);
+    await page.keyboard.press("Meta+Alt+Digit2");
+    await page.locator("#float").waitFor();
+    assert.equal(await page.locator("#float-title").textContent(), "Disk usage");
+    assert.equal(await page.locator("#float-where").textContent(), "on R630");
+    await page.waitForFunction(() => document.querySelector("#float-body .xterm-rows")?.innerText.includes("df -h"));
+    const count = await page.evaluate(() => window.__mock.sessions.size);
+    await page.keyboard.press("Meta+Alt+Digit2");
+    await page.locator("#float").waitFor({ state: "hidden" });
+    await page.keyboard.press("Meta+Alt+Digit2");
+    await page.locator("#float").waitFor();
+    assert.equal(await page.evaluate(() => window.__mock.sessions.size), count, "reused the warm session");
+    await page.click("#float-close");
+    // Add a local tool in the dialog and open it from there.
+    await page.click("#tools-btn");
+    await page.click("#tools-add");
+    const row = page.locator("#tools-list li").last();
+    await row.locator("input[name=name]").fill("Echo");
+    await row.locator("input[name=command]").fill("echo tool-ran");
+    await row.locator("select[name=onHost]").selectOption("local");
+    assert.equal(await row.locator("select[name=key]").inputValue(), "3");
+    await page.click("#tools-form button.primary");
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("racktty.tools")));
+    assert.equal(saved.length, 3);
+    await page.keyboard.press("Meta+Alt+Digit3");
+    await page.waitForFunction(() => document.querySelector("#float-body .term:not([hidden]) .xterm-rows")?.innerText.includes("tool-ran"));
+    assert.equal(await page.locator("#float-where").textContent(), "on this Mac");
   },
 };
 module.exports.helpers = { type, enter, entry, screen };

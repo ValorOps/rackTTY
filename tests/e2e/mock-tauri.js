@@ -141,9 +141,10 @@
       log.hosts = hosts;
     },
     host_probe({ host }) {
-      if (host.startsWith("10.0.0.99")) return { up: false, ms: null, error: "timed out", banner: null };
-      if (host === "10.0.0.21") return { up: true, ms: 4, error: null, banner: "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3" };
-      return { up: true, ms: 2, error: null, banner: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5" };
+      if (host.startsWith("10.0.0.99")) return { up: false, ms: null, error: "timed out", ssh: false, banner: null };
+      if (host === "10.0.0.80") return { up: true, ms: 3, error: null, ssh: false, banner: "HTTP/1.1 400 Bad Request" };
+      if (host === "10.0.0.21") return { up: true, ms: 4, error: null, ssh: true, banner: "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3" };
+      return { up: true, ms: 2, error: null, ssh: true, banner: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5" };
     },
     ssh_config_hosts: () => [
       { alias: "nas", hostName: "10.0.0.40", user: "admin", port: 22 },

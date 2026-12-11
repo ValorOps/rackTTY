@@ -11,10 +11,48 @@
     <nav id="sidebar">
       <div class="sidebar-head">Hosts</div>
       <ul id="host-list"></ul>
-      <button id="add-host" type="button">+ Add host</button>
+      <div id="sidebar-foot">
+        <div class="foot-row">
+          <button id="add-host" type="button">+ Add host</button>
+          <button id="import-hosts" type="button" title="Import hosts from ~/.ssh/config">Import</button>
+        </div>
+        <div class="foot-row">
+          <button id="tools-btn" type="button" title="Tool floats (⌘⌥1–9)">Tools</button>
+          <button id="awake-btn" type="button" class="awake-off" title="">Awake: off</button>
+        </div>
+      </div>
     </nav>
-    <main id="terminal"></main>
-    <div id="heartbeat" role="status" aria-live="off"></div>
+    <main id="workspace">
+      <section id="terminal" class="pane">
+        <div id="heartbeat" class="beat-line" role="status" aria-live="off"></div>
+      </section>
+      <section id="drawer-right" class="pane drawer" hidden>
+        <div class="beat-line"></div>
+      </section>
+      <section id="drawer-bottom" class="pane drawer" hidden>
+        <div class="beat-line"></div>
+      </section>
+      <div id="float" hidden>
+        <div class="float-card" role="dialog" aria-labelledby="float-title">
+          <header>
+            <span id="float-title"></span>
+            <span id="float-where"></span>
+            <span class="spacer"></span>
+            <span id="float-key"></span>
+            <button id="float-close" type="button" title="Hide (keeps running)">×</button>
+          </header>
+          <div class="beat-line"></div>
+          <div id="float-body" class="pane"></div>
+        </div>
+      </div>
+      <div id="find-bar" hidden>
+        <input id="find-input" type="text" placeholder="Find" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <span id="find-count"></span>
+        <button id="find-prev" type="button" title="Older (Enter)">↑</button>
+        <button id="find-next" type="button" title="Newer (Shift+Enter)">↓</button>
+        <button id="find-close" type="button" title="Close (Esc)">×</button>
+      </div>
+    </main>
 
     <dialog id="host-dialog">
       <form id="host-form" method="dialog">
@@ -29,11 +67,64 @@
           <input name="shellIntegration" type="checkbox" checked />
           <span>Track commands on this host<small>Shows a stuck command in the heartbeat. Needs bash or zsh on the host; turn off for switches and firewalls.</small></span>
         </label>
+        <details id="layout-section">
+          <summary>Drawers</summary>
+          <p class="hint">Open with ⌘B (bottom) and ⌘\ (right). Leave the command empty for a plain shell.</p>
+          <fieldset class="drawer-spec" data-side="bottom">
+            <legend>Bottom drawer</legend>
+            <input name="bottomCommand" placeholder="e.g. journalctl -f" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <div class="row">
+              <label class="check"><input name="bottomOnHost" type="checkbox" /><span>Run on this host</span></label>
+              <label class="check"><input name="bottomOpen" type="checkbox" /><span>Open on connect</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="drawer-spec" data-side="right">
+            <legend>Right drawer</legend>
+            <input name="rightCommand" placeholder="e.g. htop" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <div class="row">
+              <label class="check"><input name="rightOnHost" type="checkbox" /><span>Run on this host</span></label>
+              <label class="check"><input name="rightOpen" type="checkbox" /><span>Open on connect</span></label>
+            </div>
+          </fieldset>
+        </details>
+        <details id="check-section">
+          <summary>Status check</summary>
+          <label>Check address <input name="checkHost" placeholder="same as Host" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+          <p class="hint">For an ssh config alias that doesn't resolve by itself: the name or IP the status badge connects to.</p>
+        </details>
         <p id="host-form-error" class="error" hidden></p>
         <div class="actions">
           <button id="host-delete" type="button" class="danger" hidden>Delete</button>
           <span class="spacer"></span>
           <button type="button" id="host-cancel">Cancel</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="import-dialog">
+      <form id="import-form" method="dialog">
+        <h2>Import from ~/.ssh/config</h2>
+        <p class="hint">rackTTY connects by alias, so ProxyJump, keys and the rest of your ssh config still apply.</p>
+        <ul id="import-list"></ul>
+        <div class="actions">
+          <button type="button" id="import-all">Select all</button>
+          <span class="spacer"></span>
+          <button type="button" id="import-cancel">Cancel</button>
+          <button type="submit" class="primary" id="import-ok">Import</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="tools-dialog">
+      <form id="tools-form" method="dialog">
+        <h2>Tools</h2>
+        <p class="hint">A tool opens in a floating window with its hotkey (⌘⌥ and the number) and keeps running when you hide it.</p>
+        <ul id="tools-list"></ul>
+        <div class="actions">
+          <button type="button" id="tools-add">+ Add tool</button>
+          <span class="spacer"></span>
+          <button type="button" id="tools-cancel">Cancel</button>
           <button type="submit" class="primary">Save</button>
         </div>
       </form>

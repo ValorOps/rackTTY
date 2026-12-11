@@ -1,4 +1,4 @@
-import { Host, hostLabel, loadHosts, saveHosts } from "./hosts";
+import { DrawerSpec, Host, Layout, hostLabel, loadHosts, saveHosts } from "./hosts";
 import { Beat } from "./beat";
 
 /** What the terminal is connected to: the local shell or a saved host. */
@@ -16,6 +16,8 @@ export interface SidebarOptions {
   onClose?: (id: string) => void;
   /** Called when the user clicks + on the Local shell row. */
   onNewLocal?: () => void;
+  /** Called after the list is redrawn (its badges are new elements). */
+  onRender?: () => void;
 }
 
 /** A session's heartbeat as shown around its sidebar entry. */
@@ -70,6 +72,11 @@ export class Sidebar {
 
   getHosts(): Host[] {
     return this.hosts;
+  }
+
+  /** Add hosts (from the ssh config import). False if saving failed. */
+  async addHosts(hosts: Host[]): Promise<boolean> {
+    return this.persist([...this.hosts, ...hosts], (err) => alert(`Could not save: ${err}`));
   }
 
   setActive(id: string): void {
@@ -175,6 +182,7 @@ export class Sidebar {
       empty.textContent = "No saved hosts yet.";
       this.list.append(empty);
     }
+    this.opts.onRender?.();
   }
 
   private entry(
@@ -241,6 +249,17 @@ export class Sidebar {
     this.field("user").value = host?.user ?? "";
     this.field("port").value = String(host?.port ?? 22);
     this.field("shellIntegration").checked = host?.shellIntegration ?? true;
+    this.field("checkHost").value = host?.checkHost ?? "";
+    (document.getElementById("check-section") as HTMLDetailsElement).open = !!host?.checkHost;
+    for (const side of ["bottom", "right"] as const) {
+      const d = host?.layout?.[side];
+      this.field(`${side}Command`).value = d?.command ?? "";
+      this.field(`${side}OnHost`).checked = d?.onHost ?? false;
+      this.field(`${side}Open`).checked = d?.open ?? false;
+    }
+    (document.getElementById("layout-section") as HTMLDetailsElement).open = !!(
+      host?.layout?.bottom || host?.layout?.right
+    );
     this.formError.hidden = true;
     this.deleteBtn.hidden = !host;
     this.deleteBtn.classList.remove("confirm");
@@ -255,15 +274,20 @@ export class Sidebar {
     const user = this.field("user").value.trim();
     const port = Number(this.field("port").value);
     const shellIntegration = this.field("shellIntegration").checked;
+    const checkHost = this.field("checkHost").value.trim();
+    const layout = this.readLayout();
     if (!name || !host) return this.showFormError("Name and host are required.");
     if (/\s/.test(host) || host.startsWith("-")) return this.showFormError("Host can't contain spaces or start with '-'.");
     if (user && (/[\s@]/.test(user) || user.startsWith("-")))
       return this.showFormError("User can't contain spaces or '@', or start with '-'.");
     if (!Number.isInteger(port) || port < 1 || port > 65535) return this.showFormError("Port must be 1 to 65535.");
+    if (/\s/.test(checkHost) || checkHost.startsWith("-"))
+      return this.showFormError("Check address can't contain spaces or start with '-'.");
 
+    const fields = { name, host, user, port, shellIntegration, checkHost, layout };
     const next = this.editing
-      ? this.hosts.map((h) => (h.id === this.editing!.id ? { ...h, name, host, user, port, shellIntegration } : h))
-      : [...this.hosts, { id: crypto.randomUUID(), name, host, user, port, shellIntegration }];
+      ? this.hosts.map((h) => (h.id === this.editing!.id ? { ...h, ...fields } : h))
+      : [...this.hosts, { id: crypto.randomUUID(), ...fields }];
     if (await this.persist(next)) this.dialog.close();
   }
 
@@ -279,11 +303,24 @@ export class Sidebar {
     if (await this.persist(this.hosts.filter((h) => h.id !== id))) this.dialog.close();
   }
 
-  private async persist(next: Host[]): Promise<boolean> {
+  /** The Drawers section of the dialog; null when nothing is set. */
+  private readLayout(): Layout | null {
+    const spec = (side: "bottom" | "right"): DrawerSpec | null => {
+      const command = this.field(`${side}Command`).value.trim();
+      const onHost = this.field(`${side}OnHost`).checked;
+      const open = this.field(`${side}Open`).checked;
+      return command || onHost || open ? { command, onHost, open } : null;
+    };
+    const bottom = spec("bottom");
+    const right = spec("right");
+    return bottom || right ? { bottom, right } : null;
+  }
+
+  private async persist(next: Host[], onError = (err: unknown) => this.showFormError(`Could not save: ${err}`)): Promise<boolean> {
     try {
       await saveHosts(next);
     } catch (err) {
-      this.showFormError(`Could not save: ${err}`);
+      onError(err);
       return false;
     }
     this.hosts = next;
