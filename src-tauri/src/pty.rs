@@ -135,6 +135,7 @@ pub fn spawn_session(
     app: AppHandle,
     id: SessionId,
     target: Option<&SshTarget>,
+    cwd: Option<&str>,
     rows: u16,
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
@@ -164,8 +165,15 @@ pub fn spawn_session(
     if std::env::var_os("LANG").is_none() {
         cmd.env("LANG", "en_US.UTF-8");
     }
-    if let Some(home) = std::env::var_os("HOME") {
-        cmd.cwd(home);
+    // Start in the folder asked for (a scratch shell opens where the current
+    // session is), if it still exists; otherwise in home.
+    match cwd.filter(|d| target.is_none() && Path::new(d).is_dir()) {
+        Some(dir) => cmd.cwd(dir),
+        None => {
+            if let Some(home) = std::env::var_os("HOME") {
+                cmd.cwd(home);
+            }
+        }
     }
 
     let child = pair.slave.spawn_command(cmd)?;

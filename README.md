@@ -43,11 +43,11 @@ Output lands in `src-tauri/target/release/bundle/`.
 
 The sidebar on the left lists **Local shell** and your saved hosts.
 
-- **Add a host** with **+ Add host**: a display name, the host name or IP (an alias from `~/.ssh/config` works too), an optional user and the SSH port (default 22).
+- **Add a host** with **+** next to the Hosts heading: a display name, the host name or IP (an alias from `~/.ssh/config` works too), an optional user and the SSH port (default 22).
 - **Edit or delete** with the pencil that appears when you hover a host. Delete asks for a second click.
 - **Connect** by clicking a host. The terminal switches to `ssh` to that host. Other sessions keep running in the background: click a host again to go back to its session (or to reconnect if it ended). Hover a host with an open session and click **×** to close it.
 - **Track commands on this host** (in the add/edit dialog, on by default) loads rackTTY's shell integration over SSH so the heartbeat works there too; see below. Turn it off for switches, firewalls and other devices whose login isn't a bash or zsh shell, or the connection will close straight away.
-- **Import** reads `~/.ssh/config` (and the files it `Include`s) and lists its `Host` aliases, skipping wildcard entries and ones already in the sidebar. Tick the ones you want. An imported host connects by its alias, so ssh still applies the rest of its config; its status check goes to the alias's `HostName`.
+- **Import** (the arrow next to **+**) reads `~/.ssh/config` (and the files it `Include`s) and lists its `Host` aliases, skipping wildcard entries and ones already in the sidebar. Tick the ones you want. An imported host connects by its alias, so ssh still applies the rest of its config; its status check goes to the alias's `HostName`.
 - **Status badge**: every 5 seconds, and again as soon as rackTTY comes to the front, it connects to each host's SSH port and reads the server's greeting (before any login). Green means sshd answered, amber means the port is open but it isn't answering as SSH, red means no answer (hover for the reason and the SSH version), grey means not checked yet. A ring around the badge means you have a session open to that host. If the host name is an alias that doesn't resolve by itself, set **Status check → Check address** in the host dialog.
 
 Connecting runs the system `ssh` command, so everything in `~/.ssh/config` (aliases, `ProxyJump`, keys, the SSH agent, `known_hosts`) works the same as in Terminal.app. Password and host-key prompts appear in the terminal.
@@ -102,12 +102,13 @@ zsh then starts with your normal startup files only, and the line falls back to 
 | ⌘B | Bottom drawer: a second terminal under the main one. Press again inside it to close it. |
 | ⌘\\ | Right drawer. |
 | ⌘⌥1 to ⌘⌥9 | Open or hide a tool float. |
+| ⌘J | Scratch shell: a throwaway local shell in a float, opened in the folder your current terminal is in. Closing it (⌘J again, ×, or `exit`) ends it. Handy for a quick `git pull` while the main shell is busy. |
 
 Drawers belong to the host you're on, keep running while closed, and have their own heartbeat line. By default a drawer is a shell on this Mac. In the host dialog, **Drawers** sets what each drawer runs for that host (for example `journalctl -f` on the host in the bottom drawer, `htop` on the right), and whether it opens when you connect. Typing `exit` in a drawer closes it.
 
-**Tools** (sidebar footer) are named commands that open in a floating terminal over the current session, on this Mac or on the host you're looking at. Hiding a float leaves it running, so it's ready the next time you press its key. rackTTY starts with `top` (⌘⌥1) and `df -h` (⌘⌥2) as examples.
+**Tools** (the grid icon in the sidebar footer) are named commands that open in a floating terminal over the current session, on this Mac or on the host you're looking at. Hiding a float leaves it running, so it's ready the next time you press its key. rackTTY starts with `top` (⌘⌥1) and `df -h` (⌘⌥2) as examples.
 
-**Awake** (sidebar footer) keeps the Mac from idle-sleeping: off, on while rackTTY is open, or only while a command is running in any session. It uses macOS's `caffeinate` and lets go when rackTTY quits. Closing a laptop lid still sleeps it.
+**Awake** (the cup icon in the sidebar footer) keeps the Mac from idle-sleeping: off, on while rackTTY is open, or only while a command is running in any session. It uses macOS's `caffeinate` and lets go when rackTTY quits. Closing a laptop lid still sleeps it.
 
 ## Tests
 

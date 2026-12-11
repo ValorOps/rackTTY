@@ -25,6 +25,7 @@ fn pty_spawn(
     app: AppHandle,
     state: State<PtyState>,
     target: Option<pty::SshTarget>,
+    cwd: Option<String>,
     rows: u16,
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
@@ -35,8 +36,17 @@ fn pty_spawn(
     // straight away, its reader thread would otherwise look for the entry
     // before we insert it, and the dead session would never be reaped.
     let mut map = state.sessions.lock().map_err(|e| e.to_string())?;
-    let session = pty::spawn_session(app, id, target.as_ref(), rows, cols, on_output, on_exit)
-        .map_err(|e| e.to_string())?;
+    let session = pty::spawn_session(
+        app,
+        id,
+        target.as_ref(),
+        cwd.as_deref(),
+        rows,
+        cols,
+        on_output,
+        on_exit,
+    )
+    .map_err(|e| e.to_string())?;
     map.insert(id, session);
     Ok(id)
 }

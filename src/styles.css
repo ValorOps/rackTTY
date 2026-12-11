@@ -39,7 +39,10 @@ body {
 }
 
 .sidebar-head {
-  padding: 12px 12px 6px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 8px 6px 12px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -216,47 +219,61 @@ body {
   display: none;
 }
 
-/* Sidebar footer: add/import hosts, tools, Keep Awake. */
-#sidebar-foot {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px;
-  border-top: 1px solid var(--border);
-}
-.foot-row {
-  display: flex;
-  gap: 6px;
-}
-#sidebar-foot button {
+/* Small icon buttons: in the Hosts header (import, add) and the footer
+ * (scratch, tools, Keep Awake). */
+.sidebar-head .spacer,
+#sidebar-foot .spacer {
   flex: 1;
-  min-width: 0;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+}
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0 4px;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
   background: none;
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 11px;
+  letter-spacing: normal;
+  text-transform: none;
   cursor: pointer;
 }
-#sidebar-foot button:hover {
+.icon-btn:hover {
   color: var(--text);
-  border-color: var(--muted);
+  background: var(--panel-hover);
 }
-#sidebar-foot #add-host {
-  flex: 1.4;
-  border-style: dashed;
+.icon-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.awake-label:empty {
+  display: none;
+}
+
+/* Footer: one slim row of icons. */
+#sidebar-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+}
+#awake-btn.awake-on,
+#awake-btn.awake-running {
+  color: var(--text);
 }
 #awake-btn.holding {
   color: var(--beat-quiet);
-  border-color: color-mix(in srgb, var(--beat-quiet) 55%, transparent);
-}
-#awake-btn.awake-running:not(.holding) {
-  color: var(--text);
 }
 
 /* Tool float (RKTTY-47): a terminal card over the workspace. */

@@ -28,6 +28,8 @@ export interface SessionOptions {
   label?: string;
   /** Typed at the first prompt (drawers and tool floats, RKTTY-45/47). */
   command?: string;
+  /** Folder a local shell starts in (the scratch shell). */
+  cwd?: string;
 }
 
 /** With no shell integration there's no prompt marker: type the command once
@@ -221,6 +223,7 @@ export class Session {
         : null;
     invoke<number>("pty_spawn", {
       target: sshTarget,
+      cwd: this.opts.cwd ?? null,
       rows: this.term.rows,
       cols: this.term.cols,
       onOutput,

@@ -47,6 +47,8 @@ if [ -z "$(builtin trap -p DEBUG)" ]; then
 
   # Last thing before each prompt.
   _racktty_post() {
+    # OSC 7: the current folder, so a scratch shell can open there.
+    builtin printf '\e]7;file://%s%s\a' "${HOSTNAME}" "${PWD}"
     builtin printf '\e]133;A\a'
     _racktty_at_prompt=1
   }
