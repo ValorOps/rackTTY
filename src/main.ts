@@ -4,6 +4,7 @@ import { Sidebar, Target } from "./sidebar";
 import { StatusPoller } from "./status";
 import { TICK_MS, paintLine } from "./heartbeat";
 import { Session, keyFor } from "./session";
+import { Attention } from "./attention";
 
 const container = document.getElementById("terminal")!;
 const line = document.getElementById("heartbeat")!;
@@ -20,8 +21,9 @@ function newSession(target: Target): Session {
       // on the pane edge follows the one on screen.
       sidebar.setGlow(s.key, r);
       if (s === visible) paintLine(line, r);
+      attention.onBeat(s, r);
     },
-    onCommandFinished: () => {},
+    onCommandFinished: (s, exit, ms) => attention.onCommandFinished(s, exit, ms),
   });
 }
 
@@ -49,6 +51,7 @@ function show(s: Session): void {
   s.show();
   sidebar.setActive(s.key);
   paintLine(line, s.beat.current);
+  attention.visited(s);
 }
 
 /** Close a session from the sidebar's close button. */
@@ -58,6 +61,7 @@ function close(key: string): void {
   sessions.delete(key);
   s.dispose();
   sidebar.setGlow(key, null);
+  attention.forget(key);
   if (s === visible) {
     visible = null;
     // Fall back to another open session, or the local shell.
@@ -87,6 +91,8 @@ const sidebar = new Sidebar({
     for (const key of [...sessions.keys()]) if (key !== "local" && !ids.has(key)) close(key);
   },
 });
+// Hosts that need you float up, and notify when rackTTY is in the background.
+const attention = new Attention(sidebar, (s) => s === visible);
 // Live up/down badges for the saved hosts.
 const status = new StatusPoller((id) => sidebar.badgeFor(id));
 status.start();

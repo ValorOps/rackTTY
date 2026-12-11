@@ -107,6 +107,8 @@ async fn host_probe(host: String, port: u16) -> Result<probe::ProbeResult, Strin
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // macOS notifications for sessions that need you (RKTTY-33).
+        .plugin(tauri_plugin_notification::init())
         // Register app-wide state; any command can ask for it via State<PtyState>.
         .manage(PtyState::default())
         .invoke_handler(tauri::generate_handler![

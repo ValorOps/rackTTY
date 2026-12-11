@@ -48,6 +48,11 @@ body {
 }
 
 #host-list {
+  /* A column so `order` can float entries that need you (RKTTY-33); the gap
+   * keeps neighboring glows (RKTTY-31) from merging. */
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   list-style: none;
   margin: 0;
   padding: 0 6px;
@@ -63,10 +68,6 @@ body {
   padding: 6px 8px;
   border-radius: 6px;
   cursor: pointer;
-}
-/* A little space so neighboring glows (RKTTY-31) don't merge. */
-.host + .host {
-  margin-top: 3px;
 }
 .host:hover {
   background: var(--panel-hover);
@@ -126,6 +127,11 @@ body {
 }
 .host-edit:hover {
   color: var(--text);
+}
+
+/* A session that needs you floats to the top until you visit it (RKTTY-33). */
+.host.needs-you {
+  order: -1;
 }
 
 /* Close button: only for entries with an open session (RKTTY-30). */
