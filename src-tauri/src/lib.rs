@@ -1,8 +1,11 @@
 mod hosts;
+mod keep_awake;
 mod probe;
 mod pty;
 mod shell_integration;
+mod ssh_config;
 
+use keep_awake::KeepAwake;
 use pty::PtyState;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
@@ -52,7 +55,12 @@ fn pty_write(state: State<PtyState>, id: pty::SessionId, data: String) -> Result
 
 /// Called whenever a session's xterm.js refits to a new size.
 #[tauri::command]
-fn pty_resize(state: State<PtyState>, id: pty::SessionId, rows: u16, cols: u16) -> Result<(), String> {
+fn pty_resize(
+    state: State<PtyState>,
+    id: pty::SessionId,
+    rows: u16,
+    cols: u16,
+) -> Result<(), String> {
     let map = state.sessions.lock().map_err(|e| e.to_string())?;
     match map.get(&id) {
         Some(session) => pty::resize(session, rows, cols).map_err(|e| e.to_string()),
@@ -102,6 +110,21 @@ async fn host_probe(host: String, port: u16) -> Result<probe::ProbeResult, Strin
         .map_err(|e| e.to_string())
 }
 
+/// Aliases from ~/.ssh/config for the import dialog (RKTTY-44).
+#[tauri::command]
+async fn ssh_config_hosts() -> Result<Vec<ssh_config::SshConfigHost>, String> {
+    tauri::async_runtime::spawn_blocking(ssh_config::load)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Hold or release the Keep Awake power assertion (RKTTY-42). The frontend
+/// decides when (always, or while commands run).
+#[tauri::command]
+fn keep_awake(state: State<KeepAwake>, on: bool) -> Result<(), String> {
+    state.set(on).map_err(|e| e.to_string())
+}
+
 // Shared entry point. `main.rs` calls `run()` on desktop; keeping the app in
 // a library crate is the Tauri 2 convention so mobile targets can reuse it.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -111,6 +134,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         // Register app-wide state; any command can ask for it via State<PtyState>.
         .manage(PtyState::default())
+        .manage(KeepAwake::default())
         .invoke_handler(tauri::generate_handler![
             pty_spawn,
             pty_write,
@@ -120,7 +144,9 @@ pub fn run() {
             pty_kill_all,
             hosts_list,
             hosts_save,
-            host_probe
+            host_probe,
+            ssh_config_hosts,
+            keep_awake
         ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())
@@ -133,7 +159,11 @@ pub fn run() {
                 event: WindowEvent::Destroyed,
                 ..
             }
-            | RunEvent::Exit => pty::shutdown(&app.state::<PtyState>()),
+            | RunEvent::Exit => {
+                pty::shutdown(&app.state::<PtyState>());
+                // Release Keep Awake; caffeinate's -w would too, a moment later.
+                let _ = app.state::<KeepAwake>().set(false);
+            }
             _ => {}
         });
 }

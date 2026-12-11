@@ -331,7 +331,11 @@ fn stop(mut s: PtySession) {
 /// Close one session (the sidebar's close button). Unknown ids are ignored:
 /// the session may have exited on its own a moment ago.
 pub fn kill(state: &PtyState, id: SessionId) {
-    let session = state.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+    let session = state
+        .sessions
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&id);
     if let Some(s) = session {
         stop(s);
     }

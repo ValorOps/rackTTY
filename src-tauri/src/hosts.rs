@@ -34,6 +34,33 @@ pub struct Host {
     /// turn it off for hosts whose login isn't a bash/zsh/sh-style shell.
     #[serde(default = "default_true")]
     pub shell_integration: bool,
+    /// Address the status check connects to, when `host` is an ssh config
+    /// alias that doesn't resolve on its own (RKTTY-44). Empty means `host`.
+    #[serde(default)]
+    pub check_host: String,
+    /// Drawers to open with this host (RKTTY-46).
+    #[serde(default)]
+    pub layout: Option<Layout>,
+}
+
+/// What a host's drawers run (RKTTY-46).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layout {
+    pub bottom: Option<Drawer>,
+    pub right: Option<Drawer>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Drawer {
+    /// Typed at the drawer's first prompt, e.g. "htop" or "journalctl -f".
+    /// Empty leaves a plain shell.
+    pub command: String,
+    /// Run it on the host (over its own ssh connection) instead of this Mac.
+    pub on_host: bool,
+    /// Open the drawer when you first connect to the host.
+    pub open: bool,
 }
 
 fn default_port() -> u16 {
@@ -86,4 +113,33 @@ pub fn save(app: &AppHandle, hosts: Vec<Host>) -> anyhow::Result<()> {
     }
     fs::rename(&tmp, &path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn older_files_still_load() {
+        let file: HostsFile = serde_json::from_str(
+            r#"{"version":1,"hosts":[{"id":"a","name":"R630","host":"10.0.0.1"}]}"#,
+        )
+        .unwrap();
+        let h = &file.hosts[0];
+        assert_eq!(h.port, 22);
+        assert!(h.shell_integration);
+        assert_eq!(h.check_host, "");
+        assert!(h.layout.is_none());
+    }
+
+    #[test]
+    fn layouts_round_trip() {
+        let json = r#"{"id":"a","name":"n","host":"h","layout":{"bottom":{"command":"htop","onHost":true,"open":true},"right":null}}"#;
+        let h: Host = serde_json::from_str(json).unwrap();
+        let b = h.layout.as_ref().unwrap().bottom.as_ref().unwrap();
+        assert_eq!(b.command, "htop");
+        assert!(b.on_host && b.open);
+        let back = serde_json::to_string(&h).unwrap();
+        assert!(back.contains(r#""onHost":true"#), "{back}");
+    }
 }
