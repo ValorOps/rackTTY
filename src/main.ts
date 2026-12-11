@@ -74,12 +74,11 @@ function close(key: string): void {
   }
 }
 
-/** Number for the next extra local shell ("Local shell 2", ...). */
-let nextLocal = 2;
-
-/** The sidebar's + on Local shell: open another local session. */
+/** The sidebar's + on Local shell: open another local session, numbered
+ * with the lowest free number ("Local shell 2", 3...). */
 function newLocal(): void {
-  const n = nextLocal++;
+  let n = 2;
+  while (sessions.has(`local-${n}`)) n++;
   const id = `local-${n}`;
   const name = `Local shell ${n}`;
   sidebar.addLocal(id, name);
