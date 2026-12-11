@@ -15,7 +15,7 @@ export interface SessionEvents {
 
 /** The sidebar id for a target: "local" or the host's id. */
 export function keyFor(target: Target): string {
-  return target.kind === "local" ? "local" : target.host.id;
+  return target.kind === "local" ? (target.id ?? "local") : target.host.id;
 }
 
 /**
@@ -90,7 +90,7 @@ export class Session {
   }
 
   get name(): string {
-    return this.target.kind === "local" ? "Local shell" : this.target.host.name;
+    return this.target.kind === "local" ? (this.target.name ?? "Local shell") : this.target.host.name;
   }
 
   /** Make this the visible session. */

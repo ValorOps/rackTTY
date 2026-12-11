@@ -60,6 +60,9 @@ function close(key: string): void {
   if (!s) return;
   sessions.delete(key);
   s.dispose();
+  // An extra local shell disappears from the sidebar; the first one and
+  // hosts stay listed so you can start them again.
+  if (key.startsWith("local-")) sidebar.removeLocal(key);
   sidebar.setGlow(key, null);
   attention.forget(key);
   if (s === visible) {
@@ -69,6 +72,18 @@ function close(key: string): void {
     if (next) show(next);
     else open({ kind: "local" });
   }
+}
+
+/** Number for the next extra local shell ("Local shell 2", ...). */
+let nextLocal = 2;
+
+/** The sidebar's + on Local shell: open another local session. */
+function newLocal(): void {
+  const n = nextLocal++;
+  const id = `local-${n}`;
+  const name = `Local shell ${n}`;
+  sidebar.addLocal(id, name);
+  open({ kind: "local", id, name });
 }
 
 // One timer drives every session's heartbeat.
@@ -84,11 +99,12 @@ new ResizeObserver(() => visible?.refit()).observe(container);
 const sidebar = new Sidebar({
   onSelect: open,
   onClose: close,
+  onNewLocal: newLocal,
   onHostsChanged: (hosts) => {
     status.setHosts(hosts);
     // A deleted host takes its session with it.
     const ids = new Set(hosts.map((h) => h.id));
-    for (const key of [...sessions.keys()]) if (key !== "local" && !ids.has(key)) close(key);
+    for (const key of [...sessions.keys()]) if (!key.startsWith("local") && !ids.has(key)) close(key);
   },
 });
 // Hosts that need you float up, and notify when rackTTY is in the background.

@@ -2,7 +2,10 @@ import { Host, hostLabel, loadHosts, saveHosts } from "./hosts";
 import { Beat } from "./beat";
 
 /** What the terminal is connected to: the local shell or a saved host. */
-export type Target = { kind: "local" } | { kind: "host"; host: Host };
+export type Target =
+  /** The local shell. `id` names extra local sessions ("local-2"...); none means the first. */
+  | { kind: "local"; id?: string; name?: string }
+  | { kind: "host"; host: Host };
 
 export interface SidebarOptions {
   /** Called when the user clicks an entry. */
@@ -11,6 +14,8 @@ export interface SidebarOptions {
   onHostsChanged?: (hosts: Host[]) => void;
   /** Called when the user clicks an entry's close button. */
   onClose?: (id: string) => void;
+  /** Called when the user clicks + on the Local shell row. */
+  onNewLocal?: () => void;
 }
 
 /** A session's heartbeat as shown around its sidebar entry. */
@@ -31,6 +36,8 @@ export class Sidebar {
   private glows = new Map<string, Glow>();
   /** Entries floated to the top because their session needs you (RKTTY-33). */
   private needsYou = new Set<string>();
+  /** Extra local sessions opened with +, listed under Local shell. */
+  private extraLocals: { id: string; name: string }[] = [];
 
   private list = document.getElementById("host-list") as HTMLUListElement;
   private dialog = document.getElementById("host-dialog") as HTMLDialogElement;
@@ -70,6 +77,17 @@ export class Sidebar {
     for (const li of this.list.querySelectorAll<HTMLLIElement>(".host")) {
       li.classList.toggle("active", li.dataset.id === id);
     }
+  }
+
+  /** List an extra local session under Local shell (or drop it with `removeLocal`). */
+  addLocal(id: string, name: string): void {
+    this.extraLocals.push({ id, name });
+    this.render();
+  }
+
+  removeLocal(id: string): void {
+    this.extraLocals = this.extraLocals.filter((l) => l.id !== id);
+    this.render();
   }
 
   /**
@@ -115,11 +133,27 @@ export class Sidebar {
 
   private render(): void {
     this.list.replaceChildren();
-    this.list.append(
-      this.entry(LOCAL_ID, "Local shell", "this Mac", "local", () =>
-        this.opts.onSelect({ kind: "local" }),
-      ),
+    const local = this.entry(LOCAL_ID, "Local shell", "this Mac", "local", () =>
+      this.opts.onSelect({ kind: "local" }),
     );
+    // + opens another local shell alongside this one.
+    const add = document.createElement("button");
+    add.className = "host-edit";
+    add.title = "New local shell";
+    add.textContent = "+";
+    add.addEventListener("click", (e) => {
+      e.stopPropagation(); // don't also switch to the first local shell
+      this.opts.onNewLocal?.();
+    });
+    local.append(add);
+    this.list.append(local);
+    for (const l of this.extraLocals) {
+      this.list.append(
+        this.entry(l.id, l.name, "this Mac", "local", () =>
+          this.opts.onSelect({ kind: "local", id: l.id, name: l.name }),
+        ),
+      );
+    }
     for (const h of this.hosts) {
       const li = this.entry(h.id, h.name, hostLabel(h), "", () =>
         this.opts.onSelect({ kind: "host", host: h }),
