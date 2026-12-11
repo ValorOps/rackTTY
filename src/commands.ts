@@ -12,7 +12,7 @@ export type Phase = "unknown" | "prompt" | "running";
 
 /**
  * Follows the shell's command markers and the time of the last output for the
- * current session. Call `reset()` when the terminal switches sessions.
+ * session. Call `reset()` when the session restarts.
  */
 export class CommandTracker {
   /** True once any marker arrived: this session has shell integration. */
@@ -24,6 +24,8 @@ export class CommandTracker {
   commandStartedAt = 0;
   /** performance.now() of the last chunk of output from the PTY. */
   lastOutputAt = 0;
+  /** Called when a command finishes, with its exit status and how long it ran. */
+  onFinish: ((exit: number | null, ms: number) => void) | null = null;
 
   constructor(term: Terminal) {
     // OSC 133 is "semantic prompt" marking. Returning true tells xterm.js the
@@ -65,8 +67,10 @@ export class CommandTracker {
         // command finished; arg is its exit status when known
         const code = Number.parseInt(arg ?? "", 10);
         this.lastExit = Number.isNaN(code) ? null : code;
+        const started = this.commandStartedAt;
         this.phase = "prompt";
         this.commandStartedAt = 0;
+        if (started) this.onFinish?.(this.lastExit, performance.now() - started);
         break;
       }
     }

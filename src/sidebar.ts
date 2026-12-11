@@ -1,4 +1,5 @@
 import { Host, hostLabel, loadHosts, saveHosts } from "./hosts";
+import { Beat } from "./beat";
 
 /** What the terminal is connected to: the local shell or a saved host. */
 export type Target = { kind: "local" } | { kind: "host"; host: Host };
@@ -8,6 +9,14 @@ export interface SidebarOptions {
   onSelect: (target: Target) => void;
   /** Called after the host list changes (load, add, edit, delete). */
   onHostsChanged?: (hosts: Host[]) => void;
+  /** Called when the user clicks an entry's close button. */
+  onClose?: (id: string) => void;
+}
+
+/** A session's heartbeat as shown around its sidebar entry. */
+interface Glow {
+  state: Beat;
+  tooltip: string;
 }
 
 const LOCAL_ID = "local";
@@ -18,6 +27,10 @@ export class Sidebar {
   private activeId = LOCAL_ID;
   /** Host being edited in the dialog; null when adding a new one. */
   private editing: Host | null = null;
+  /** Heartbeat per entry with an open session (RKTTY-31). */
+  private glows = new Map<string, Glow>();
+  /** Entries floated to the top because their session needs you (RKTTY-33). */
+  private needsYou = new Set<string>();
 
   private list = document.getElementById("host-list") as HTMLUListElement;
   private dialog = document.getElementById("host-dialog") as HTMLDialogElement;
@@ -57,6 +70,40 @@ export class Sidebar {
     for (const li of this.list.querySelectorAll<HTMLLIElement>(".host")) {
       li.classList.toggle("active", li.dataset.id === id);
     }
+  }
+
+  /**
+   * Show a session's heartbeat as a light around its entry (RKTTY-31), or
+   * clear it (null) when the session is closed.
+   */
+  setGlow(id: string, glow: Glow | null): void {
+    if (glow) this.glows.set(id, glow);
+    else this.glows.delete(id);
+    const li = this.entryFor(id);
+    if (li) this.paintGlow(li);
+  }
+
+  /** Float an entry to the top until its session is visited (RKTTY-33). */
+  setNeedsYou(id: string, on: boolean): void {
+    if (on) this.needsYou.add(id);
+    else this.needsYou.delete(id);
+    this.entryFor(id)?.classList.toggle("needs-you", on);
+  }
+
+  private entryFor(id: string): HTMLLIElement | null {
+    return this.list.querySelector(`.host[data-id="${CSS.escape(id)}"]`);
+  }
+
+  /** Classes and tooltip for an entry's glow, from `glows`. */
+  private paintGlow(li: HTMLLIElement): void {
+    const id = li.dataset.id!;
+    const glow = this.glows.get(id);
+    // Drop the previous beat-* class, keep the rest.
+    for (const c of [...li.classList]) if (c.startsWith("beat-")) li.classList.remove(c);
+    li.classList.toggle("open", !!glow);
+    if (glow) li.classList.add(`beat-${glow.state}`);
+    const addr = li.dataset.addr ?? "";
+    li.title = glow ? `${addr}\n${glow.tooltip}` : addr;
   }
 
   /** The badge element for a host, so status updates don't re-render the list. */
@@ -121,8 +168,20 @@ export class Sidebar {
     a.textContent = addr;
     text.append(n, a);
 
-    li.append(badge, text);
-    li.title = addr;
+    // Close the session (shown on hover while one is open).
+    const close = document.createElement("button");
+    close.className = "host-close";
+    close.title = "Close session";
+    close.textContent = "×";
+    close.addEventListener("click", (e) => {
+      e.stopPropagation(); // don't also connect
+      this.opts.onClose?.(id);
+    });
+
+    li.append(badge, text, close);
+    li.dataset.addr = addr;
+    li.classList.toggle("needs-you", this.needsYou.has(id));
+    this.paintGlow(li);
     li.addEventListener("click", onClick);
     return li;
   }

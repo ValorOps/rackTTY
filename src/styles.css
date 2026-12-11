@@ -123,6 +123,24 @@ body {
   color: var(--text);
 }
 
+/* Close button: only for entries with an open session (RKTTY-30). */
+.host-close {
+  display: none;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.host.open:hover .host-close {
+  display: block;
+}
+.host-close:hover {
+  color: var(--text);
+}
+
 .sidebar-empty {
   padding: 6px 8px;
   color: var(--muted);
@@ -144,12 +162,20 @@ body {
   border-color: var(--muted);
 }
 
-/* The terminal fills the rest; padding keeps glyphs off the edge. */
+/* The terminal pane fills the rest. It holds one element per session
+ * (RKTTY-30); only the visible one is shown. Padding keeps glyphs off the edge. */
 #terminal {
   position: absolute;
   inset: 0 0 0 var(--sidebar-width);
+}
+#terminal > .term {
+  position: absolute;
+  inset: 0;
   padding: 4px;
   box-sizing: border-box;
+}
+#terminal > .term[hidden] {
+  display: none;
 }
 
 /* Add / edit host dialog. */

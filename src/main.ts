@@ -1,128 +1,99 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
+import { invoke } from "@tauri-apps/api/core";
 import "@xterm/xterm/css/xterm.css";
 import { Sidebar, Target } from "./sidebar";
-import { hostLabel } from "./hosts";
 import { StatusPoller } from "./status";
-import { CommandTracker } from "./commands";
-import { Heartbeat } from "./heartbeat";
+import { TICK_MS, paintLine } from "./heartbeat";
+import { Session, keyFor } from "./session";
 
 const container = document.getElementById("terminal")!;
+const line = document.getElementById("heartbeat")!;
 
-const term = new Terminal({
-  fontFamily: 'Menlo, Monaco, "SF Mono", "Courier New", monospace',
-  fontSize: 13,
-  cursorBlink: true,
-  // Placeholder dark theme; real theming comes later.
-  theme: { background: "#000000", foreground: "#cccccc", cursor: "#cccccc" },
-});
+/** Open sessions by sidebar id ("local" or a host id). */
+const sessions = new Map<string, Session>();
+/** The session on screen. */
+let visible: Session | null = null;
 
-// FitAddon computes rows/cols from the container's pixel size.
-const fit = new FitAddon();
-term.loadAddon(fit);
-term.open(container);
-fit.fit();
-
-// Refit whenever the container changes size (window resize, later split panes).
-new ResizeObserver(() => fit.fit()).observe(container);
-term.focus();
-
-// Command start/finish markers from the shell integration (RKTTY-23).
-const commands = new CommandTracker(term);
-// The line on the pane's top edge showing working / quiet / stuck (RKTTY-26).
-const heartbeat = new Heartbeat(document.getElementById("heartbeat")!, term, commands);
-
-let running = false;
-/**
- * Bumped on every new session. Channels from an earlier session can still
- * deliver (the old reader thread reports its exit after we kill it), so each
- * callback checks it still belongs to the current session.
- */
-let generation = 0;
-/** Sidebar id of the current session ("local" or a host id). */
-let activeId = "";
-
-/** Start (or switch to) a session: the local shell or ssh to a saved host. */
-function connect(target: Target): void {
-  const id = target.kind === "local" ? "local" : target.host.id;
-  // Clicking the session that is already running just returns to it.
-  if (id === activeId && running) {
-    term.focus();
-    return;
-  }
-  const gen = ++generation;
-  running = false;
-  activeId = id;
-  sidebar.setActive(id);
-
-  term.reset(); // fresh screen and modes for the new session
-  commands.reset();
-  heartbeat.setAlive(false);
-  if (target.kind === "host") {
-    term.write(`\x1b[2mConnecting to ${target.host.name} (${hostLabel(target.host)})…\x1b[0m\r\n`);
-  }
-
-  // PTY output arrives as raw bytes. Writing a Uint8Array lets xterm.js do the
-  // UTF-8 decoding, including characters split across two chunks.
-  const onOutput = new Channel<ArrayBuffer | number[]>();
-  onOutput.onmessage = (chunk) => {
-    if (gen !== generation) return;
-    commands.noteOutput();
-    // Render after xterm.js has parsed the chunk, so any OSC 133 marker in it
-    // has updated the command state first.
-    term.write(new Uint8Array(chunk), () => heartbeat.render());
-  };
-
-  // When the session ends, say so and stop sending input to it.
-  const onExit = new Channel<number | null>();
-  onExit.onmessage = (code) => {
-    if (gen !== generation) return;
-    running = false;
-    heartbeat.setAlive(false);
-    const detail = code ? ` (exit code ${code})` : "";
-    const what = target.kind === "host" ? `connection to ${target.host.name} closed` : "process exited";
-    term.write(`\r\n\x1b[2m[${what}${detail}; click an entry in the sidebar to start again]\x1b[0m\r\n`);
-  };
-
-  const sshTarget =
-    target.kind === "host"
-      ? { host: target.host.host, port: target.host.port, user: target.host.user }
-      : null;
-  invoke<number>("pty_spawn", { target: sshTarget, rows: term.rows, cols: term.cols, onOutput, onExit })
-    .then(() => {
-      if (gen !== generation) return;
-      running = true;
-      heartbeat.setAlive(true);
-      // Catch a resize that happened while the session was starting.
-      invoke("pty_resize", { rows: term.rows, cols: term.cols });
-    })
-    .catch((err) => {
-      if (gen === generation) term.writeln(`\x1b[31mFailed to start: ${err}\x1b[0m`);
-    });
-  term.focus();
+function newSession(target: Target): Session {
+  return new Session(target, container, {
+    onBeat: (s, r) => {
+      // Every session lights up its host in the sidebar (RKTTY-31); the line
+      // on the pane edge follows the one on screen.
+      sidebar.setGlow(s.key, r);
+      if (s === visible) paintLine(line, r);
+    },
+    onCommandFinished: () => {},
+  });
 }
 
-// Keystrokes (and pastes) go to the running session as-is.
-term.onData((data) => {
-  if (!running) return;
-  invoke("pty_write", { data }).catch((err) => console.error("pty_write", err));
-});
+/**
+ * Show the session for a sidebar entry, starting it if needed. Other sessions
+ * keep running in the background (RKTTY-30).
+ */
+function open(target: Target): void {
+  const key = keyFor(target);
+  let s = sessions.get(key);
+  if (!s) {
+    s = newSession(target);
+    sessions.set(key, s);
+  } else if (!s.running) {
+    // Reconnecting after the session ended: pick up any edit to the host.
+    s.target = target;
+  }
+  show(s);
+  s.start(); // no-op while it is running
+}
 
-// fit() fires onResize when rows/cols change; tell the PTY so programs reflow.
-term.onResize(({ rows, cols }) => {
-  if (!running) return;
-  invoke("pty_resize", { rows, cols }).catch((err) => console.error("pty_resize", err));
-});
+function show(s: Session): void {
+  if (visible && visible !== s) visible.hide();
+  visible = s;
+  s.show();
+  sidebar.setActive(s.key);
+  paintLine(line, s.beat.current);
+}
+
+/** Close a session from the sidebar's close button. */
+function close(key: string): void {
+  const s = sessions.get(key);
+  if (!s) return;
+  sessions.delete(key);
+  s.dispose();
+  sidebar.setGlow(key, null);
+  if (s === visible) {
+    visible = null;
+    // Fall back to another open session, or the local shell.
+    const next = sessions.values().next().value;
+    if (next) show(next);
+    else open({ kind: "local" });
+  }
+}
+
+// One timer drives every session's heartbeat.
+window.setInterval(() => {
+  for (const s of sessions.values()) s.beat.tick();
+}, TICK_MS);
+
+// Refit the visible terminal whenever the pane changes size. Hidden ones are
+// refitted when shown.
+new ResizeObserver(() => visible?.refit()).observe(container);
 
 // Host sidebar: clicking an entry switches the terminal to it.
 const sidebar = new Sidebar({
-  onSelect: connect,
-  onHostsChanged: (hosts) => status.setHosts(hosts),
+  onSelect: open,
+  onClose: close,
+  onHostsChanged: (hosts) => {
+    status.setHosts(hosts);
+    // A deleted host takes its session with it.
+    const ids = new Set(hosts.map((h) => h.id));
+    for (const key of [...sessions.keys()]) if (key !== "local" && !ids.has(key)) close(key);
+  },
 });
 // Live up/down badges for the saved hosts.
 const status = new StatusPoller((id) => sidebar.badgeFor(id));
 status.start();
 sidebar.load();
 
-connect({ kind: "local" });
+// A page reload (in dev) leaves the previous page's shells running in the
+// backend with no terminal attached. Clear them before starting fresh.
+invoke("pty_kill_all")
+  .catch(() => {})
+  .finally(() => open({ kind: "local" }));
