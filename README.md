@@ -75,6 +75,15 @@ Hover the line for the reason (for example "no output for 42s"). Try `sleep 60` 
 
 Amber and red need to know when a command starts and ends. For the local shell rackTTY gets that from zsh: it starts zsh with `ZDOTDIR` pointing at a small shim (`src-tauri/shell-integration/zsh/.zshenv`) that loads your own startup files and adds OSC 133 prompt markers. Nothing in your home folder changes. Password prompts are detected from the terminal's echo setting, so they also work for `ssh` and `sudo`. In `ssh` sessions, other shells, and full-screen programs like `vim` or `htop`, the line only reacts to output and never turns amber or red. The pulse respects the macOS "Reduce motion" setting.
 
+To turn the zsh integration off, start rackTTY with `RACKTTY_SHELL_INTEGRATION=0` in its environment, for example:
+
+```bash
+RACKTTY_SHELL_INTEGRATION=0 npm run tauri dev
+RACKTTY_SHELL_INTEGRATION=0 /Applications/rackTTY.app/Contents/MacOS/racktty
+```
+
+zsh then starts with your normal startup files only, and the line falls back to reacting to output.
+
 ## Tests
 
 ```bash
