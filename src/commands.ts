@@ -1,4 +1,5 @@
 import { Terminal } from "@xterm/xterm";
+import { isInteractive } from "./interactive";
 
 /**
  * Where the shell is, from its OSC 133 markers (see the zsh shim in
@@ -20,6 +21,10 @@ export class CommandTracker {
   phase: Phase = "unknown";
   /** Exit status of the last finished command, if the shell reported one. */
   lastExit: number | null = null;
+  /** The running (or last) command line, when the shell reported it. */
+  command = "";
+  /** The running command is interactive (see interactive.ts). */
+  interactive = false;
   /** performance.now() when the current command started (0 if none). */
   commandStartedAt = 0;
   /** performance.now() of the last chunk of output from the PTY. */
@@ -40,6 +45,8 @@ export class CommandTracker {
     this.integrated = false;
     this.phase = "unknown";
     this.lastExit = null;
+    this.command = "";
+    this.interactive = false;
     this.commandStartedAt = 0;
     this.lastOutputAt = 0;
   }
@@ -49,19 +56,24 @@ export class CommandTracker {
     this.lastOutputAt = now;
   }
 
-  /** `data` is what follows "133;", e.g. "A", "C" or "D;1". */
+  /** `data` is what follows "133;", e.g. "A", "C;cmdline=ls -l" or "D;1". */
   private onMarker(data: string): void {
-    const [kind, arg] = data.split(";");
+    const cut = data.indexOf(";");
+    const kind = cut < 0 ? data : data.slice(0, cut);
+    const arg = cut < 0 ? undefined : data.slice(cut + 1);
     this.integrated = true;
     switch (kind) {
       case "A": // prompt about to be drawn
       case "B": // prompt done, user typing (not sent by our zsh hooks)
         this.phase = "prompt";
         this.commandStartedAt = 0;
+        this.interactive = false;
         break;
-      case "C": // command started
+      case "C": // command started; our hooks add "cmdline=<the command line>"
         this.phase = "running";
         this.commandStartedAt = performance.now();
+        this.command = arg?.startsWith("cmdline=") ? arg.slice("cmdline=".length) : "";
+        this.interactive = isInteractive(this.command);
         break;
       case "D": {
         // command finished; arg is its exit status when known
@@ -70,6 +82,7 @@ export class CommandTracker {
         const started = this.commandStartedAt;
         this.phase = "prompt";
         this.commandStartedAt = 0;
+        this.interactive = false;
         if (started) this.onFinish?.(this.lastExit, performance.now() - started);
         break;
       }

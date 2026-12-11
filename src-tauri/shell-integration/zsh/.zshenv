@@ -10,8 +10,16 @@
 # several terminals understand). rackTTY reads them to know when a command
 # starts and finishes; they are never drawn on screen.
 #   ESC ] 133 ; A BEL       a prompt is about to be shown
-#   ESC ] 133 ; C BEL       a command is starting (its output follows)
+#   ESC ] 133 ; C ; cmdline=… BEL
+#                           a command is starting (its output follows); the
+#                           command line tells rackTTY which program runs
+#                           (RKTTY-32), e.g. so an idle nested ssh isn't
+#                           mistaken for a stuck command
 #   ESC ] 133 ; D ; n BEL   the command finished with exit status n
+#
+# Over SSH (RKTTY-32) rackTTY puts this file in a temporary folder on the
+# remote host for the length of the login only: RACKTTY_RM names that folder,
+# and it is deleted as soon as zsh has read this file.
 #
 # Builtins are called as `builtin x` so a user alias or function named
 # printf, source, etc. can't change what this file does.
@@ -21,6 +29,11 @@ if [[ -n "${RACKTTY_ZSH_ZDOTDIR+X}" ]]; then
   builtin unset RACKTTY_ZSH_ZDOTDIR
 else
   builtin unset ZDOTDIR
+fi
+
+if [[ -n "${RACKTTY_RM-}" ]]; then
+  command rm -rf -- "$RACKTTY_RM"
+  builtin unset RACKTTY_RM
 fi
 
 {
@@ -45,9 +58,11 @@ fi
     }
 
     # Runs after you press Enter, just before the command line executes.
+    # $1 is the command line; control characters are blanked so it can't
+    # end the escape sequence early.
     _racktty_preexec() {
       _racktty_running=1
-      builtin printf '\e]133;C\a'
+      builtin printf '\e]133;C;cmdline=%s\a' "${1//[[:cntrl:]]/ }"
     }
 
     builtin autoload -Uz add-zsh-hook

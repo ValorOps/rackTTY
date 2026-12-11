@@ -76,6 +76,11 @@ pub struct SshTarget {
     /// Empty means "let ssh decide" (ssh config or the local user name).
     #[serde(default)]
     pub user: String,
+    /// Load rackTTY's shell integration on the host (RKTTY-32), so the
+    /// heartbeat can tell a running command from an idle prompt there. Off for
+    /// hosts whose login isn't a Unix shell (switches, firewalls, appliances).
+    #[serde(default)]
+    pub integration: bool,
 }
 
 /// The command line for a target: the user's login shell, or `ssh` to a host.
@@ -113,7 +118,14 @@ fn command_for(
         format!("{}@{}", t.user, t.host)
     };
     let mut cmd = CommandBuilder::new("ssh");
-    cmd.args(["-p", &t.port.to_string(), "--", &dest]);
+    if t.integration && !shell_integration::opted_out() {
+        // Run our bootstrap instead of the bare login shell. Giving ssh a
+        // command turns off its automatic terminal, so ask for one with -t.
+        cmd.args(["-t", "-p", &t.port.to_string(), "--", &dest]);
+        cmd.arg(shell_integration::remote_command());
+    } else {
+        cmd.args(["-p", &t.port.to_string(), "--", &dest]);
+    }
     Ok(cmd)
 }
 
@@ -355,6 +367,7 @@ mod tests {
             host: host.into(),
             port,
             user: user.into(),
+            integration: false,
         }
     }
 
@@ -364,6 +377,16 @@ mod tests {
             argv(&target("r630.lan", 2222, "root")),
             ["ssh", "-p", "2222", "--", "root@r630.lan"]
         );
+    }
+
+    #[test]
+    fn ssh_with_integration_runs_the_bootstrap() {
+        let mut t = target("r630.lan", 22, "root");
+        t.integration = true;
+        let a = argv(&t);
+        assert_eq!(a[..6], ["ssh", "-t", "-p", "22", "--", "root@r630.lan"]);
+        assert!(a[6].starts_with("exec /bin/sh -c '"), "{}", a[6]);
+        assert_eq!(a.len(), 7);
     }
 
     #[test]

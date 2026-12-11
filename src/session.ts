@@ -66,7 +66,12 @@ export class Session {
     // Command start/finish markers from the shell integration (RKTTY-23).
     this.commands = new CommandTracker(this.term);
     this.commands.onFinish = (exit, ms) => this.events.onCommandFinished(this, exit, ms);
-    this.beat = new BeatMonitor(this.term, this.commands, (r) => this.events.onBeat(this, r));
+    this.beat = new BeatMonitor(
+      this.term,
+      this.commands,
+      (r) => this.events.onBeat(this, r),
+      target.kind === "host",
+    );
 
     // Keystrokes (and pastes) go to this session's PTY as-is.
     this.term.onData((data) => {
@@ -142,7 +147,14 @@ export class Session {
     };
 
     const sshTarget =
-      target.kind === "host" ? { host: target.host.host, port: target.host.port, user: target.host.user } : null;
+      target.kind === "host"
+        ? {
+            host: target.host.host,
+            port: target.host.port,
+            user: target.host.user,
+            integration: target.host.shellIntegration,
+          }
+        : null;
     invoke<number>("pty_spawn", {
       target: sshTarget,
       rows: this.term.rows,

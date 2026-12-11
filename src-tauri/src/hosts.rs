@@ -30,10 +30,18 @@ pub struct Host {
     /// Optional login user. Empty means "let ssh decide" (ssh config or $USER).
     #[serde(default)]
     pub user: String,
+    /// Load rackTTY's shell integration over SSH (RKTTY-32). On by default;
+    /// turn it off for hosts whose login isn't a bash/zsh/sh-style shell.
+    #[serde(default = "default_true")]
+    pub shell_integration: bool,
 }
 
 fn default_port() -> u16 {
     22
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// The file format: a version number leaves room to change the shape later.

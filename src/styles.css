@@ -237,6 +237,23 @@ dialog .row label {
 dialog .row label.port {
   flex: 0 0 80px;
 }
+dialog label.check {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+dialog label.check input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+dialog label.check small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
 dialog .actions {
   display: flex;
   gap: 8px;

@@ -39,7 +39,8 @@ export class Attention {
   onCommandFinished(s: Session, exit: number | null, ms: number): void {
     if (ms < LONG_COMMAND_MS) return;
     const took = formatDuration(ms);
-    this.flag(s, exit ? `Command failed (exit ${exit}) after ${took}.` : `Command finished after ${took}.`);
+    const cmd = s.commands.command ? `"${clip(s.commands.command)}"` : "Command";
+    this.flag(s, exit ? `${cmd} failed (exit ${exit}) after ${took}.` : `${cmd} finished after ${took}.`);
   }
 
   /** You opened the session: put its host back in place. */
@@ -66,6 +67,10 @@ export class Attention {
       (await isPermissionGranted()) || (await requestPermission()) === "granted")().catch(() => false);
     if (await this.permission) sendNotification({ title, body });
   }
+}
+
+function clip(text: string, max = 60): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
 function formatDuration(ms: number): string {

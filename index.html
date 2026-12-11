@@ -25,6 +25,10 @@
           <label>User <input name="user" placeholder="optional" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
           <label class="port">Port <input name="port" type="number" min="1" max="65535" value="22" required /></label>
         </div>
+        <label class="check">
+          <input name="shellIntegration" type="checkbox" checked />
+          <span>Track commands on this host<small>Shows a stuck command in the heartbeat. Needs bash or zsh on the host; turn off for switches and firewalls.</small></span>
+        </label>
         <p id="host-form-error" class="error" hidden></p>
         <div class="actions">
           <button id="host-delete" type="button" class="danger" hidden>Delete</button>

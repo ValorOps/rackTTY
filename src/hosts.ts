@@ -8,6 +8,12 @@ export interface Host {
   port: number;
   /** Empty means "let ssh decide" (ssh config or the local user name). */
   user: string;
+  /**
+   * Load rackTTY's shell integration on login (RKTTY-32), so the heartbeat
+   * can tell a running command from an idle prompt. Turn off for switches,
+   * firewalls and other devices whose login isn't a Unix shell.
+   */
+  shellIntegration: boolean;
 }
 
 export function loadHosts(): Promise<Host[]> {

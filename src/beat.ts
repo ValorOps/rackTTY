@@ -37,6 +37,16 @@ export interface BeatInputs {
   inputMode: InputMode;
   /** The terminal is on the alternate screen (vim, htop, less, ...). */
   altScreen: boolean;
+  /**
+   * An SSH session (RKTTY-32). The local PTY then belongs to ssh, which keeps
+   * it in raw mode, so its input mode says nothing about the remote program
+   * (except ssh's own password prompt before the connection is up).
+   */
+  remote: boolean;
+  /** The running command is interactive (a nested ssh, psql, tail -f...). */
+  interactive: boolean;
+  /** The cursor sits after something like "Password:" (a remote sudo). */
+  secretPrompt: boolean;
   /** Time of the last PTY output, and of the current command's start (0 = none). */
   lastOutputAt: number;
   commandStartedAt: number;
@@ -48,6 +58,9 @@ export function beat(i: BeatInputs): Beat {
   // Echo off in line mode: someone is asking for a secret. This works even
   // without shell markers (ssh's own password prompt from the sidebar).
   if (i.inputMode === "password") return "waiting";
+  const running = i.integrated && i.phase === "running";
+  // Over SSH there are no termios to read, so go by what's on screen.
+  if (running && i.secretPrompt) return "waiting";
 
   const recent = i.now - i.lastOutputAt < ACTIVE_MS;
 
@@ -55,7 +68,8 @@ export function beat(i: BeatInputs): Beat {
 
   // Only a command we know is running, in a plain line-mode program, gets
   // the amber/red escalation. Everything else is output-only.
-  const watched = i.integrated && i.phase === "running" && i.inputMode !== "raw" && !i.altScreen;
+  const mode = i.remote ? null : i.inputMode;
+  const watched = running && mode !== "raw" && !i.altScreen && !i.interactive;
   if (!watched) return recent ? "active" : "passive";
 
   if (recent) return "active";
@@ -65,6 +79,13 @@ export function beat(i: BeatInputs): Beat {
   if (silentFor >= STUCK_MS) return "stuck";
   if (silentFor >= QUIET_MS) return "quiet";
   return "busy";
+}
+
+/** Text before the cursor that asks for a secret: "Password:", "[sudo] password for x:"... */
+const SECRET_PROMPT = /(password|passphrase|passcode|\bpin\b)[^:\n]{0,40}:\s*$/i;
+
+export function looksLikeSecretPrompt(beforeCursor: string): boolean {
+  return SECRET_PROMPT.test(beforeCursor);
 }
 
 /** Milliseconds of silence to show in a tooltip. */

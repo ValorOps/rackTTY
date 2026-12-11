@@ -206,6 +206,7 @@ export class Sidebar {
     this.field("host").value = host?.host ?? "";
     this.field("user").value = host?.user ?? "";
     this.field("port").value = String(host?.port ?? 22);
+    this.field("shellIntegration").checked = host?.shellIntegration ?? true;
     this.formError.hidden = true;
     this.deleteBtn.hidden = !host;
     this.deleteBtn.classList.remove("confirm");
@@ -219,6 +220,7 @@ export class Sidebar {
     const host = this.field("host").value.trim();
     const user = this.field("user").value.trim();
     const port = Number(this.field("port").value);
+    const shellIntegration = this.field("shellIntegration").checked;
     if (!name || !host) return this.showFormError("Name and host are required.");
     if (/\s/.test(host) || host.startsWith("-")) return this.showFormError("Host can't contain spaces or start with '-'.");
     if (user && (/[\s@]/.test(user) || user.startsWith("-")))
@@ -226,8 +228,8 @@ export class Sidebar {
     if (!Number.isInteger(port) || port < 1 || port > 65535) return this.showFormError("Port must be 1 to 65535.");
 
     const next = this.editing
-      ? this.hosts.map((h) => (h.id === this.editing!.id ? { ...h, name, host, user, port } : h))
-      : [...this.hosts, { id: crypto.randomUUID(), name, host, user, port }];
+      ? this.hosts.map((h) => (h.id === this.editing!.id ? { ...h, name, host, user, port, shellIntegration } : h))
+      : [...this.hosts, { id: crypto.randomUUID(), name, host, user, port, shellIntegration }];
     if (await this.persist(next)) this.dialog.close();
   }
 

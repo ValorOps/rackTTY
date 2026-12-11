@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
-import { Beat, BeatInputs, InputMode, beat, silentFor } from "./beat";
+import { Beat, BeatInputs, InputMode, beat, looksLikeSecretPrompt, silentFor } from "./beat";
 import { CommandTracker } from "./commands";
 
 /** How often every session's heartbeat is re-evaluated and its PTY input mode read. */
@@ -29,6 +29,8 @@ export class BeatMonitor {
     private term: Terminal,
     private commands: CommandTracker,
     private onChange: (r: BeatReading) => void,
+    /** An SSH session (see `remote` in beat.ts). */
+    private remote: boolean,
   ) {}
 
   /** Call when a session starts (its PTY id) or ends (null). */
@@ -66,6 +68,13 @@ export class BeatMonitor {
       .finally(() => (this.polling = false));
   }
 
+  /** The text on the cursor's line up to the cursor. */
+  private beforeCursor(): string {
+    const buf = this.term.buffer.active;
+    const line = buf.getLine(buf.baseY + buf.cursorY);
+    return line ? line.translateToString(false, 0, buf.cursorX) : "";
+  }
+
   private inputs(): BeatInputs {
     return {
       alive: this.ptyId !== null,
@@ -73,6 +82,9 @@ export class BeatMonitor {
       phase: this.commands.phase,
       inputMode: this.inputMode,
       altScreen: this.term.buffer.active.type === "alternate",
+      remote: this.remote,
+      interactive: this.commands.interactive,
+      secretPrompt: this.commands.phase === "running" && looksLikeSecretPrompt(this.beforeCursor()),
       lastOutputAt: this.commands.lastOutputAt,
       commandStartedAt: this.commands.commandStartedAt,
       now: performance.now(),
