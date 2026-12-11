@@ -1,128 +1,408 @@
-import { Channel, invoke } from "@tauri-apps/api/core";
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
+import { invoke } from "@tauri-apps/api/core";
 import "@xterm/xterm/css/xterm.css";
 import { Sidebar, Target } from "./sidebar";
-import { hostLabel } from "./hosts";
 import { StatusPoller } from "./status";
-import { CommandTracker } from "./commands";
-import { Heartbeat } from "./heartbeat";
+import { BeatReading, TICK_MS, paintLine } from "./heartbeat";
+import { Session, SessionEvents, keyFor } from "./session";
+import { Attention } from "./attention";
+import { FindBar } from "./find";
+import { KeepAwake } from "./awake";
+import { Tool, ToolsDialog, loadTools, saveTools, toolForKey } from "./tools";
+import { ImportDialog } from "./importer";
 
-const container = document.getElementById("terminal")!;
+type Side = "bottom" | "right";
+const SIDES: Side[] = ["bottom", "right"];
 
-const term = new Terminal({
-  fontFamily: 'Menlo, Monaco, "SF Mono", "Courier New", monospace',
-  fontSize: 13,
-  cursorBlink: true,
-  // Placeholder dark theme; real theming comes later.
-  theme: { background: "#000000", foreground: "#cccccc", cursor: "#cccccc" },
-});
+const workspaceEl = document.getElementById("workspace")!;
+const mainPane = document.getElementById("terminal")!;
+const mainLine = document.getElementById("heartbeat")!;
+const panes: Record<Side, HTMLElement> = {
+  bottom: document.getElementById("drawer-bottom")!,
+  right: document.getElementById("drawer-right")!,
+};
+const floatEl = document.getElementById("float")!;
+const floatBody = document.getElementById("float-body")!;
 
-// FitAddon computes rows/cols from the container's pixel size.
-const fit = new FitAddon();
-term.loadAddon(fit);
-term.open(container);
-fit.fit();
-
-// Refit whenever the container changes size (window resize, later split panes).
-new ResizeObserver(() => fit.fit()).observe(container);
-term.focus();
-
-// Command start/finish markers from the shell integration (RKTTY-23).
-const commands = new CommandTracker(term);
-// The line on the pane's top edge showing working / quiet / stuck (RKTTY-26).
-const heartbeat = new Heartbeat(document.getElementById("heartbeat")!, term, commands);
-
-let running = false;
 /**
- * Bumped on every new session. Channels from an earlier session can still
- * deliver (the old reader thread reports its exit after we kill it), so each
- * callback checks it still belongs to the current session.
+ * Everything that belongs to one sidebar entry: its main session and its
+ * drawers (RKTTY-45). Switching entries swaps the whole set; the hidden ones
+ * keep running.
  */
-let generation = 0;
-/** Sidebar id of the current session ("local" or a host id). */
-let activeId = "";
-
-/** Start (or switch to) a session: the local shell or ssh to a saved host. */
-function connect(target: Target): void {
-  const id = target.kind === "local" ? "local" : target.host.id;
-  // Clicking the session that is already running just returns to it.
-  if (id === activeId && running) {
-    term.focus();
-    return;
-  }
-  const gen = ++generation;
-  running = false;
-  activeId = id;
-  sidebar.setActive(id);
-
-  term.reset(); // fresh screen and modes for the new session
-  commands.reset();
-  heartbeat.setAlive(false);
-  if (target.kind === "host") {
-    term.write(`\x1b[2mConnecting to ${target.host.name} (${hostLabel(target.host)})…\x1b[0m\r\n`);
-  }
-
-  // PTY output arrives as raw bytes. Writing a Uint8Array lets xterm.js do the
-  // UTF-8 decoding, including characters split across two chunks.
-  const onOutput = new Channel<ArrayBuffer | number[]>();
-  onOutput.onmessage = (chunk) => {
-    if (gen !== generation) return;
-    commands.noteOutput();
-    // Render after xterm.js has parsed the chunk, so any OSC 133 marker in it
-    // has updated the command state first.
-    term.write(new Uint8Array(chunk), () => heartbeat.render());
-  };
-
-  // When the session ends, say so and stop sending input to it.
-  const onExit = new Channel<number | null>();
-  onExit.onmessage = (code) => {
-    if (gen !== generation) return;
-    running = false;
-    heartbeat.setAlive(false);
-    const detail = code ? ` (exit code ${code})` : "";
-    const what = target.kind === "host" ? `connection to ${target.host.name} closed` : "process exited";
-    term.write(`\r\n\x1b[2m[${what}${detail}; click an entry in the sidebar to start again]\x1b[0m\r\n`);
-  };
-
-  const sshTarget =
-    target.kind === "host"
-      ? { host: target.host.host, port: target.host.port, user: target.host.user }
-      : null;
-  invoke<number>("pty_spawn", { target: sshTarget, rows: term.rows, cols: term.cols, onOutput, onExit })
-    .then(() => {
-      if (gen !== generation) return;
-      running = true;
-      heartbeat.setAlive(true);
-      // Catch a resize that happened while the session was starting.
-      invoke("pty_resize", { rows: term.rows, cols: term.cols });
-    })
-    .catch((err) => {
-      if (gen === generation) term.writeln(`\x1b[31mFailed to start: ${err}\x1b[0m`);
-    });
-  term.focus();
+interface Workspace {
+  key: string;
+  main: Session;
+  drawers: Partial<Record<Side, Session>>;
+  open: Record<Side, boolean>;
+  /** The host's layout (RKTTY-46) has been applied. */
+  laidOut: boolean;
 }
 
-// Keystrokes (and pastes) go to the running session as-is.
-term.onData((data) => {
-  if (!running) return;
-  invoke("pty_write", { data }).catch((err) => console.error("pty_write", err));
+/** Open workspaces by sidebar id ("local", "local-2" or a host id). */
+const workspaces = new Map<string, Workspace>();
+/** The workspace on screen. */
+let current: Workspace | null = null;
+/** Tool floats (RKTTY-47), by tool and where they run. */
+const floats = new Map<string, { tool: Tool; session: Session }>();
+/** The float on screen, if any. */
+let floatShown: Session | null = null;
+/** The terminal that last had the keyboard: what ⌘F searches. */
+let focused: Session | null = null;
+let tools = loadTools();
+
+function* allSessions(): Generator<Session> {
+  for (const ws of workspaces.values()) {
+    yield ws.main;
+    for (const d of Object.values(ws.drawers)) if (d) yield d;
+  }
+  for (const f of floats.values()) yield f.session;
+}
+
+const events: SessionEvents = {
+  onBeat: (s, r) => {
+    const ws = workspaces.get(s.owner);
+    if (ws?.main === s) {
+      // Every main session lights up its entry in the sidebar (RKTTY-31);
+      // the line on the pane edge follows the one on screen.
+      sidebar.setGlow(s.key, r);
+      if (ws === current) paintLine(mainLine, r);
+    } else {
+      paintOwnLine(s, r);
+    }
+    attention.onBeat(s, r);
+  },
+  onCommandFinished: (s, exit, ms) => attention.onCommandFinished(s, exit, ms),
+  onFocus: (s) => {
+    if (focused !== s && find.isOpen) find.close();
+    focused = s;
+  },
+  onExit: (s) => {
+    // `exit` in a drawer closes it.
+    for (const ws of workspaces.values()) {
+      for (const side of SIDES) if (ws.drawers[side] === s && ws.open[side]) setDrawer(ws, side, false);
+    }
+  },
+};
+
+/** Drawers and floats have their own heartbeat line along their top edge. */
+function paintOwnLine(s: Session, r: BeatReading): void {
+  if (!s.visible) return;
+  const el =
+    s.el.parentElement === floatBody
+      ? floatEl.querySelector<HTMLElement>(".beat-line")
+      : s.el.parentElement?.querySelector<HTMLElement>(":scope > .beat-line");
+  if (el) paintLine(el, r);
+}
+
+// ---- workspaces ----
+
+/**
+ * Show the workspace for a sidebar entry, starting it if needed. Other
+ * workspaces keep running in the background (RKTTY-30).
+ */
+function open(target: Target): void {
+  const key = keyFor(target);
+  let ws = workspaces.get(key);
+  if (!ws) {
+    ws = {
+      key,
+      main: new Session(target, mainPane, events),
+      drawers: {},
+      open: { bottom: false, right: false },
+      laidOut: false,
+    };
+    workspaces.set(key, ws);
+  } else if (!ws.main.running) {
+    // Reconnecting after the session ended: pick up any edit to the host.
+    ws.main.target = target;
+  }
+  show(ws);
+  ws.main.start(); // no-op while it is running
+  if (!ws.laidOut) {
+    ws.laidOut = true;
+    // Per-host layout (RKTTY-46): drawers marked "open on connect".
+    const layout = target.kind === "host" ? target.host.layout : null;
+    for (const side of SIDES) if (layout?.[side]?.open) setDrawer(ws, side, true, false);
+  }
+}
+
+function show(ws: Workspace): void {
+  if (current && current !== ws) {
+    current.main.hide();
+    for (const d of Object.values(current.drawers)) d?.hide();
+  }
+  current = ws;
+  hideFloat(false);
+  layoutPanes();
+  ws.main.show();
+  for (const side of SIDES) {
+    const d = ws.drawers[side];
+    if (ws.open[side] && d) d.show(false);
+  }
+  sidebar.setActive(ws.key);
+  paintLine(mainLine, ws.main.beat.current);
+  attention.visited(ws.main);
+}
+
+/** Show the drawer panes the current workspace has open. */
+function layoutPanes(): void {
+  for (const side of SIDES) {
+    const on = !!current?.open[side];
+    panes[side].hidden = !on;
+    workspaceEl.classList.toggle(`with-${side}`, on);
+    const d = current?.drawers[side];
+    if (on && d) paintLine(panes[side].querySelector(".beat-line")!, d.beat.current);
+  }
+  // Pane sizes changed: refit what's visible.
+  requestAnimationFrame(refitAll);
+}
+
+function refitAll(): void {
+  for (const s of allSessions()) s.refit();
+}
+
+/** Close a workspace from the sidebar's close button. */
+function close(key: string): void {
+  const ws = workspaces.get(key);
+  if (!ws) return;
+  workspaces.delete(key);
+  for (const s of [ws.main, ...Object.values(ws.drawers)]) {
+    if (!s) continue;
+    find.forget(s);
+    s.dispose();
+  }
+  // Tool floats that ran on this host go with it.
+  for (const [k, f] of [...floats]) {
+    if (f.session.owner === key && f.session.target.kind === "host") {
+      if (floatShown === f.session) hideFloat(false);
+      f.session.dispose();
+      floats.delete(k);
+    }
+  }
+  // An extra local shell disappears from the sidebar; the first one and
+  // hosts stay listed so you can start them again.
+  if (key.startsWith("local-")) sidebar.removeLocal(key);
+  sidebar.setGlow(key, null);
+  status.setConnected(key, false);
+  attention.forget(key);
+  if (ws === current) {
+    current = null;
+    // Fall back to another open workspace, or the local shell.
+    const next = workspaces.values().next().value;
+    if (next) show(next);
+    else open({ kind: "local" });
+  }
+}
+
+/** The sidebar's + on Local shell: open another local session, numbered
+ * with the lowest free number ("Local shell 2", 3...). */
+function newLocal(): void {
+  let n = 2;
+  while (workspaces.has(`local-${n}`)) n++;
+  const id = `local-${n}`;
+  const name = `Local shell ${n}`;
+  sidebar.addLocal(id, name);
+  open({ kind: "local", id, name });
+}
+
+// ---- drawers (RKTTY-45) ----
+
+/** The drawer's session, created on first open from the host's layout. */
+function drawerSession(ws: Workspace, side: Side): Session {
+  let d = ws.drawers[side];
+  if (d) return d;
+  const target = ws.main.target;
+  const spec = target.kind === "host" ? target.host.layout?.[side] : null;
+  const onHost = !!spec?.onHost && target.kind === "host";
+  d = new Session(onHost ? target : { kind: "local" }, panes[side], events, {
+    key: `${ws.key}#${side}`,
+    owner: ws.key,
+    label: `${ws.main.name}, ${side} drawer`,
+    command: spec?.command,
+  });
+  ws.drawers[side] = d;
+  return d;
+}
+
+function setDrawer(ws: Workspace, side: Side, on: boolean, focus = true): void {
+  ws.open[side] = on;
+  const d = on ? drawerSession(ws, side) : ws.drawers[side];
+  if (ws !== current) return;
+  // Show the pane first: a terminal in a hidden pane can't take focus.
+  layoutPanes();
+  if (on && d) {
+    d.show(focus);
+    d.start();
+  } else if (d) {
+    d.hide();
+    find.forget(d);
+    ws.main.focus();
+  }
+}
+
+/**
+ * ⌘B / ⌘\: open the drawer, or if it's open, move to it; from inside the
+ * drawer, close it. It keeps running while closed.
+ */
+function toggleDrawer(side: Side): void {
+  const ws = current;
+  if (!ws) return;
+  const d = ws.drawers[side];
+  if (!ws.open[side]) setDrawer(ws, side, true);
+  else if (focused === d) setDrawer(ws, side, false);
+  else d?.focus();
+}
+
+// ---- tool floats (RKTTY-47) ----
+
+function toggleTool(tool: Tool): void {
+  const ws = current;
+  if (!ws) return;
+  const target = ws.main.target;
+  const onHost = tool.onHost && target.kind === "host";
+  const where = onHost ? ws.key : "local";
+  const key = `tool:${tool.id}@${where}`;
+  let f = floats.get(key);
+  // An edited tool gets a fresh session.
+  if (f && (f.tool.command !== tool.command || f.tool.onHost !== tool.onHost)) {
+    if (floatShown === f.session) hideFloat(false);
+    f.session.dispose();
+    floats.delete(key);
+    f = undefined;
+  }
+  if (f && floatShown === f.session) return hideFloat();
+  if (!f) {
+    const whereName = onHost ? ws.main.name : "this Mac";
+    f = {
+      tool,
+      session: new Session(onHost ? target : { kind: "local" }, floatBody, events, {
+        key,
+        owner: onHost ? ws.key : "local",
+        label: `${tool.name} on ${whereName}`,
+        command: tool.command,
+      }),
+    };
+    floats.set(key, f);
+  }
+  f.tool = tool;
+  showFloat(f.session, tool);
+}
+
+function showFloat(s: Session, tool: Tool): void {
+  if (floatShown && floatShown !== s) floatShown.hide();
+  floatShown = s;
+  document.getElementById("float-title")!.textContent = tool.name;
+  document.getElementById("float-where")!.textContent =
+    s.target.kind === "host" ? `on ${s.target.host.name}` : "on this Mac";
+  document.getElementById("float-key")!.textContent = tool.key ? `⌘⌥${tool.key}` : "";
+  floatEl.hidden = false;
+  s.show();
+  s.start();
+  paintLine(floatEl.querySelector(".beat-line")!, s.beat.current);
+}
+
+/** Hide the float; it keeps running for next time. */
+function hideFloat(refocus = true): void {
+  if (!floatShown) return;
+  find.forget(floatShown);
+  floatShown.hide();
+  floatShown = null;
+  floatEl.hidden = true;
+  if (refocus) current?.main.focus();
+}
+
+document.getElementById("float-close")!.addEventListener("click", () => hideFloat());
+// Clicking outside the card hides it too.
+floatEl.addEventListener("mousedown", (e) => {
+  if (e.target === floatEl) hideFloat();
 });
 
-// fit() fires onResize when rows/cols change; tell the PTY so programs reflow.
-term.onResize(({ rows, cols }) => {
-  if (!running) return;
-  invoke("pty_resize", { rows, cols }).catch((err) => console.error("pty_resize", err));
-});
+// ---- keys ----
+
+// Capture phase, so these never reach the terminal (and the shell).
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!e.metaKey || e.ctrlKey) return;
+    let handled = true;
+    if (e.code === "KeyF" && !e.altKey && !e.shiftKey) {
+      const s = focused?.visible ? focused : current?.main;
+      if (s) find.open(s);
+    } else if (e.code === "KeyB" && !e.altKey && !e.shiftKey) {
+      toggleDrawer("bottom");
+    } else if (e.code === "Backslash" && !e.altKey && !e.shiftKey) {
+      toggleDrawer("right");
+    } else if (e.altKey && /^Digit[1-9]$/.test(e.code)) {
+      const tool = toolForKey(tools, Number(e.code.slice(5)));
+      if (tool) toggleTool(tool);
+    } else {
+      handled = false;
+    }
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  },
+  true,
+);
+
+// ---- the rest of the app ----
+
+const find = new FindBar();
+const awake = new KeepAwake();
+
+// One timer drives every session's heartbeat, the Keep Awake "while
+// running" mode and the sidebar's Connected rings.
+window.setInterval(() => {
+  let busy = false;
+  for (const s of allSessions()) {
+    s.beat.tick();
+    if (s.running && s.commands.phase === "running") busy = true;
+  }
+  awake.setBusy(busy);
+  for (const ws of workspaces.values()) {
+    if (ws.main.target.kind === "host") status.setConnected(ws.key, ws.main.running);
+  }
+}, TICK_MS);
+
+// Refit visible terminals whenever a pane changes size. Hidden ones are
+// refitted when shown.
+const resized = new ResizeObserver(refitAll);
+for (const el of [mainPane, panes.bottom, panes.right, floatBody]) resized.observe(el);
 
 // Host sidebar: clicking an entry switches the terminal to it.
 const sidebar = new Sidebar({
-  onSelect: connect,
-  onHostsChanged: (hosts) => status.setHosts(hosts),
+  onSelect: open,
+  onClose: close,
+  onNewLocal: newLocal,
+  onRender: () => status.repaint(),
+  onHostsChanged: (hosts) => {
+    status.setHosts(hosts);
+    // A deleted host takes its session with it.
+    const ids = new Set(hosts.map((h) => h.id));
+    for (const key of [...workspaces.keys()]) if (!key.startsWith("local") && !ids.has(key)) close(key);
+  },
 });
+// Hosts that need you float up, and notify when rackTTY is in the background.
+const attention = new Attention(sidebar, (s) => s.visible);
 // Live up/down badges for the saved hosts.
 const status = new StatusPoller((id) => sidebar.badgeFor(id));
 status.start();
-sidebar.load();
+new ImportDialog(
+  () => sidebar.getHosts(),
+  (hosts) => sidebar.addHosts(hosts),
+);
+new ToolsDialog(
+  () => tools,
+  (next) => {
+    tools = next;
+    saveTools(next);
+  },
+  toggleTool,
+);
+void sidebar.load();
 
-connect({ kind: "local" });
+// A page reload (in dev) leaves the previous page's shells running in the
+// backend with no terminal attached. Clear them before starting fresh.
+invoke("pty_kill_all")
+  .catch(() => {})
+  .finally(() => open({ kind: "local" }));

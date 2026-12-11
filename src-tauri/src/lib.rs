@@ -1,18 +1,21 @@
 mod hosts;
+mod keep_awake;
 mod probe;
 mod pty;
 mod shell_integration;
+mod ssh_config;
 
+use keep_awake::KeepAwake;
 use pty::PtyState;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 
 /// Start a session: the local shell, or `ssh` to a saved host when `target`
-/// is given. The frontend calls this after it has measured the terminal, so
-/// the PTY starts at the right size, and again each time the user picks
-/// another entry in the sidebar (the previous session is shut down first). `on_output` and
-/// `on_exit` are Tauri channels: streaming pipes from Rust to one JS callback,
-/// cheaper than global events for high-volume data like terminal output.
+/// is given, and return its id. The frontend calls this after it has measured
+/// the terminal, so the PTY starts at the right size. Other sessions keep
+/// running (RKTTY-29). `on_output` and `on_exit` are Tauri channels: streaming
+/// pipes from Rust to one JS callback, cheaper than global events for
+/// high-volume data like terminal output.
 ///
 /// `State<PtyState>` is Tauri dependency injection: it looks up the value
 /// we registered with `.manage()` and passes a reference in. `AppHandle` is
@@ -26,47 +29,64 @@ fn pty_spawn(
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Option<u32>>,
-) -> Result<u32, String> {
-    // Switching hosts (or a page reload in dev) calls this again with fresh
-    // channels; stop the old session first so it doesn't linger.
-    pty::shutdown(&state);
-    // Hold the lock while spawning so two calls can't race.
-    let mut slot = state.0.lock().map_err(|e| e.to_string())?;
-    let session = pty::spawn_session(app.clone(), target.as_ref(), rows, cols, on_output, on_exit)
+) -> Result<pty::SessionId, String> {
+    let id = state.new_id();
+    // Hold the lock while spawning (a few milliseconds). If the shell exited
+    // straight away, its reader thread would otherwise look for the entry
+    // before we insert it, and the dead session would never be reaped.
+    let mut map = state.sessions.lock().map_err(|e| e.to_string())?;
+    let session = pty::spawn_session(app, id, target.as_ref(), rows, cols, on_output, on_exit)
         .map_err(|e| e.to_string())?;
-    let pid = session.child.process_id().unwrap_or(0);
-    *slot = Some(session);
-    Ok(pid)
+    map.insert(id, session);
+    Ok(id)
 }
 
-/// Keystrokes from xterm.js (`term.onData`) are queued for the writer thread,
-/// so this returns immediately even if the shell isn't reading.
+/// Keystrokes from xterm.js (`term.onData`) are queued for the session's
+/// writer thread, so this returns immediately even if the shell isn't reading.
 #[tauri::command]
-fn pty_write(state: State<PtyState>, data: String) -> Result<(), String> {
-    let slot = state.0.lock().map_err(|e| e.to_string())?;
-    let session = slot.as_ref().ok_or("no shell running")?;
+fn pty_write(state: State<PtyState>, id: pty::SessionId, data: String) -> Result<(), String> {
+    let map = state.sessions.lock().map_err(|e| e.to_string())?;
+    let session = map.get(&id).ok_or("session not running")?;
     session
         .input
         .send(data.into_bytes())
         .map_err(|_| "shell input closed".to_string())
 }
 
-/// Called whenever xterm.js refits to a new size.
+/// Called whenever a session's xterm.js refits to a new size.
 #[tauri::command]
-fn pty_resize(state: State<PtyState>, rows: u16, cols: u16) -> Result<(), String> {
-    let slot = state.0.lock().map_err(|e| e.to_string())?;
-    match slot.as_ref() {
+fn pty_resize(
+    state: State<PtyState>,
+    id: pty::SessionId,
+    rows: u16,
+    cols: u16,
+) -> Result<(), String> {
+    let map = state.sessions.lock().map_err(|e| e.to_string())?;
+    match map.get(&id) {
         Some(session) => pty::resize(session, rows, cols).map_err(|e| e.to_string()),
         None => Ok(()), // shell already exited; nothing to resize
     }
 }
 
-/// The PTY's input mode (line, password prompt or raw), polled by the
-/// heartbeat line. `None` when no session runs or it can't be read.
+/// A session's input mode (line, password prompt or raw), polled by the
+/// heartbeat. `None` when the session isn't running or it can't be read.
 #[tauri::command]
-fn pty_input_mode(state: State<PtyState>) -> Option<pty::InputMode> {
-    let slot = state.0.lock().ok()?;
-    pty::input_mode(slot.as_ref()?.master.as_ref())
+fn pty_input_mode(state: State<PtyState>, id: pty::SessionId) -> Option<pty::InputMode> {
+    let map = state.sessions.lock().ok()?;
+    pty::input_mode(map.get(&id)?.master.as_ref())
+}
+
+/// Close one session. Its `on_exit` channel still fires.
+#[tauri::command]
+fn pty_kill(state: State<PtyState>, id: pty::SessionId) {
+    pty::kill(&state, id);
+}
+
+/// Close every session. The frontend calls this when it starts, so a page
+/// reload in dev doesn't leave the previous page's shells running unseen.
+#[tauri::command]
+fn pty_kill_all(state: State<PtyState>) {
+    pty::shutdown(&state);
 }
 
 /// Saved hosts for the sidebar (see hosts.rs).
@@ -90,26 +110,48 @@ async fn host_probe(host: String, port: u16) -> Result<probe::ProbeResult, Strin
         .map_err(|e| e.to_string())
 }
 
+/// Aliases from ~/.ssh/config for the import dialog (RKTTY-44).
+#[tauri::command]
+async fn ssh_config_hosts() -> Result<Vec<ssh_config::SshConfigHost>, String> {
+    tauri::async_runtime::spawn_blocking(ssh_config::load)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Hold or release the Keep Awake power assertion (RKTTY-42). The frontend
+/// decides when (always, or while commands run).
+#[tauri::command]
+fn keep_awake(state: State<KeepAwake>, on: bool) -> Result<(), String> {
+    state.set(on).map_err(|e| e.to_string())
+}
+
 // Shared entry point. `main.rs` calls `run()` on desktop; keeping the app in
 // a library crate is the Tauri 2 convention so mobile targets can reuse it.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // macOS notifications for sessions that need you (RKTTY-33).
+        .plugin(tauri_plugin_notification::init())
         // Register app-wide state; any command can ask for it via State<PtyState>.
         .manage(PtyState::default())
+        .manage(KeepAwake::default())
         .invoke_handler(tauri::generate_handler![
             pty_spawn,
             pty_write,
             pty_resize,
             pty_input_mode,
+            pty_kill,
+            pty_kill_all,
             hosts_list,
             hosts_save,
-            host_probe
+            host_probe,
+            ssh_config_hosts,
+            keep_awake
         ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        // `run` takes a callback for app lifecycle events. Kill the shell when
+        // `run` takes a callback for app lifecycle events. Kill the shells when
         // the window is destroyed and again (a no-op by then) on app exit, so
         // closing the window or quitting with Cmd+Q both clean up.
         .run(|app, event| match event {
@@ -117,7 +159,11 @@ pub fn run() {
                 event: WindowEvent::Destroyed,
                 ..
             }
-            | RunEvent::Exit => pty::shutdown(&app.state::<PtyState>()),
+            | RunEvent::Exit => {
+                pty::shutdown(&app.state::<PtyState>());
+                // Release Keep Awake; caffeinate's -w would too, a moment later.
+                let _ = app.state::<KeepAwake>().set(false);
+            }
             _ => {}
         });
 }

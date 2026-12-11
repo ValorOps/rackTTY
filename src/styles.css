@@ -48,6 +48,11 @@ body {
 }
 
 #host-list {
+  /* A column so `order` can float entries that need you (RKTTY-33); the gap
+   * keeps neighboring glows (RKTTY-31) from merging. */
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   list-style: none;
   margin: 0;
   padding: 0 6px;
@@ -56,6 +61,7 @@ body {
 }
 
 .host {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -83,6 +89,17 @@ body {
 }
 .badge.down {
   background: var(--down);
+}
+/* Port open, but no SSH greeting (RKTTY-43). */
+.badge.open {
+  background: var(--beat-quiet);
+}
+/* You have a session open to it: a ring around the dot. */
+.badge.connected {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--up);
+}
+.badge.connected.open {
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--beat-quiet);
 }
 .badge.local {
   background: transparent;
@@ -123,38 +140,243 @@ body {
   color: var(--text);
 }
 
+/* A session that needs you floats to the top until you visit it (RKTTY-33). */
+.host.needs-you {
+  order: -1;
+}
+
+/* Close button: only for entries with an open session (RKTTY-30). */
+.host-close {
+  display: none;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.host.open:hover .host-close {
+  display: block;
+}
+.host-close:hover {
+  color: var(--text);
+}
+
 .sidebar-empty {
   padding: 6px 8px;
   color: var(--muted);
   font-size: 12px;
 }
 
-#add-host {
-  margin: 8px;
-  padding: 7px;
-  border: 1px dashed var(--border);
+
+/* The workspace fills the rest: the main pane, plus a right and a bottom
+ * drawer when open (RKTTY-45). Each pane holds one element per session
+ * (RKTTY-30); only the visible one is shown. */
+#workspace {
+  position: absolute;
+  inset: 0 0 0 var(--sidebar-width);
+  display: grid;
+  grid-template: "main right" 1fr "bottom bottom" 0 / 1fr 0;
+}
+#workspace.with-right {
+  grid-template-columns: 1fr minmax(260px, 38%);
+}
+#workspace.with-bottom {
+  grid-template-rows: 1fr minmax(140px, 34%);
+}
+.pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+#terminal {
+  grid-area: main;
+}
+#drawer-right {
+  grid-area: right;
+  border-left: 1px solid var(--border);
+}
+#drawer-bottom {
+  grid-area: bottom;
+  border-top: 1px solid var(--border);
+}
+.pane[hidden] {
+  display: none;
+}
+/* Padding keeps glyphs off the edge. */
+.pane > .term {
+  position: absolute;
+  inset: 0;
+  padding: 4px;
+  box-sizing: border-box;
+}
+.pane > .term[hidden] {
+  display: none;
+}
+
+/* Sidebar footer: add/import hosts, tools, Keep Awake. */
+#sidebar-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-top: 1px solid var(--border);
+}
+.foot-row {
+  display: flex;
+  gap: 6px;
+}
+#sidebar-foot button {
+  flex: 1;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--border);
   border-radius: 6px;
   background: none;
   color: var(--muted);
   font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
-#add-host:hover {
+#sidebar-foot button:hover {
   color: var(--text);
   border-color: var(--muted);
 }
+#sidebar-foot #add-host {
+  flex: 1.4;
+  border-style: dashed;
+}
+#awake-btn.holding {
+  color: var(--beat-quiet);
+  border-color: color-mix(in srgb, var(--beat-quiet) 55%, transparent);
+}
+#awake-btn.awake-running:not(.holding) {
+  color: var(--text);
+}
 
-/* The terminal fills the rest; padding keeps glyphs off the edge. */
-#terminal {
+/* Tool float (RKTTY-47): a terminal card over the workspace. */
+#float {
   position: absolute;
-  inset: 0 0 0 var(--sidebar-width);
-  padding: 4px;
-  box-sizing: border-box;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.35);
+}
+#float[hidden] {
+  display: none;
+}
+.float-card {
+  position: relative;
+  width: min(860px, 86%);
+  height: min(560px, 80%);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.6);
+  overflow: hidden;
+}
+.float-card header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+#float-title {
+  font-weight: 600;
+}
+#float-where,
+#float-key {
+  color: var(--muted);
+}
+.float-card .spacer {
+  flex: 1;
+}
+#float-close {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+#float-close:hover {
+  color: var(--text);
+}
+.float-card .beat-line {
+  position: relative;
+}
+#float-body {
+  flex: 1;
+}
+
+/* Find in scrollback (RKTTY-41). */
+#find-bar {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+}
+#find-bar[hidden] {
+  display: none;
+}
+#find-input {
+  width: 200px;
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+#find-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+#find-bar.none #find-input {
+  border-color: var(--down);
+}
+#find-count {
+  min-width: 64px;
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+#find-bar button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 2px 5px;
+  cursor: pointer;
+}
+#find-bar button:hover {
+  color: var(--text);
 }
 
 /* Add / edit host dialog. */
 dialog {
   width: 340px;
+  max-height: 88vh;
+  overflow-y: auto;
   padding: 18px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -200,6 +422,23 @@ dialog .row label {
 dialog .row label.port {
   flex: 0 0 80px;
 }
+dialog label.check {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+dialog label.check input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+dialog label.check small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
 dialog .actions {
   display: flex;
   gap: 8px;
@@ -230,6 +469,91 @@ dialog button.danger.confirm {
   border-color: var(--down);
   color: #fff;
 }
+dialog details {
+  margin: 4px 0 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+dialog summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+dialog fieldset {
+  margin: 0 0 8px;
+  padding: 6px 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+dialog legend {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+dialog fieldset > input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 6px;
+}
+dialog fieldset .row label.check {
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.hint {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+}
+#import-dialog {
+  width: 380px;
+}
+#import-list,
+#tools-list {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  max-height: 300px;
+  overflow-y: auto;
+}
+#import-list label.check {
+  margin-bottom: 6px;
+}
+#import-list input:disabled + span {
+  color: var(--muted);
+}
+.import-msg {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 6px 0;
+}
+#tools-dialog {
+  width: 600px;
+}
+.tool-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.tool-row input[name="name"] {
+  width: 90px;
+}
+.tool-row input[name="command"] {
+  flex: 1;
+  min-width: 0;
+}
+dialog select {
+  padding: 5px 4px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.tool-row button {
+  padding: 4px 8px;
+}
 .error {
   margin: 0 0 8px;
   color: var(--down);
@@ -246,16 +570,16 @@ dialog button.danger.confirm {
   --beat-stuck: #f0524f;
   --beat-waiting: #a58bff;
 }
-#heartbeat {
+.beat-line {
   position: absolute;
   top: 0;
-  left: var(--sidebar-width);
+  left: 0;
   right: 0;
   height: 4px;
   z-index: 1;
   --beat: var(--beat-idle);
 }
-#heartbeat::before {
+.beat-line::before {
   content: "";
   position: absolute;
   inset: 0 0 auto 0;
@@ -263,32 +587,32 @@ dialog button.danger.confirm {
   background: var(--beat);
   transition: background-color 300ms ease, opacity 300ms ease;
 }
-#heartbeat.beat-ended::before {
+.beat-line.beat-ended::before {
   opacity: 0;
 }
-#heartbeat.beat-idle,
-#heartbeat.beat-passive {
+.beat-line.beat-idle,
+.beat-line.beat-passive {
   --beat: var(--beat-idle);
 }
-#heartbeat.beat-active,
-#heartbeat.beat-busy {
+.beat-line.beat-active,
+.beat-line.beat-busy {
   --beat: var(--beat-active);
 }
-#heartbeat.beat-busy::before {
+.beat-line.beat-busy::before {
   opacity: 0.55;
 }
-#heartbeat.beat-quiet {
+.beat-line.beat-quiet {
   --beat: var(--beat-quiet);
 }
-#heartbeat.beat-stuck {
+.beat-line.beat-stuck {
   --beat: var(--beat-stuck);
 }
-#heartbeat.beat-waiting {
+.beat-line.beat-waiting {
   --beat: var(--beat-waiting);
 }
 
 /* Active: a bright pulse sweeps along the line. */
-#heartbeat.beat-active::before {
+.beat-line.beat-active::before {
   background: linear-gradient(
       90deg,
       transparent 0%,
@@ -311,11 +635,11 @@ dialog button.danger.confirm {
 }
 
 /* Waiting for a password: a slow breathing glow so it catches the eye. */
-#heartbeat.beat-waiting::before {
+.beat-line.beat-waiting::before {
   animation: beat-breathe 1.6s ease-in-out infinite;
   box-shadow: 0 0 8px color-mix(in srgb, var(--beat) 80%, transparent);
 }
-#heartbeat.beat-stuck::before {
+.beat-line.beat-stuck::before {
   box-shadow: 0 0 6px color-mix(in srgb, var(--beat) 70%, transparent);
 }
 @keyframes beat-breathe {
@@ -325,8 +649,88 @@ dialog button.danger.confirm {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #heartbeat::before {
+  .beat-line::before {
     animation: none !important;
     transition: none;
+  }
+}
+
+/* Heartbeat glow around a host in the sidebar (RKTTY-31): every open session
+ * lights its entry with the heartbeat line's colors, so a command that hangs
+ * on one host shows while you work on another. The ring is the entry's
+ * ::after, masked down to a 1.5px border; the outer glow is the entry's own
+ * box-shadow. */
+@property --glow-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.host::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: var(--ring, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+.host {
+  transition: box-shadow 300ms ease;
+}
+.host.open::after {
+  opacity: 1;
+}
+.host.beat-idle,
+.host.beat-passive {
+  --ring: var(--beat-idle);
+}
+.host.beat-busy {
+  --ring: color-mix(in srgb, var(--beat-active) 55%, transparent);
+}
+.host.beat-quiet {
+  --ring: var(--beat-quiet);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--beat-quiet) 45%, transparent);
+}
+.host.beat-stuck {
+  --ring: var(--beat-stuck);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--beat-stuck) 65%, transparent);
+}
+.host.beat-waiting {
+  --ring: var(--beat-waiting);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--beat-waiting) 60%, transparent);
+}
+.host.beat-waiting::after {
+  animation: beat-breathe 1.6s ease-in-out infinite;
+}
+
+/* Producing output: a light runs around the entry's edge. */
+.host.beat-active::after {
+  background: conic-gradient(
+    from var(--glow-angle),
+    color-mix(in srgb, var(--beat-active) 25%, transparent) 0deg,
+    color-mix(in srgb, var(--beat-active) 25%, transparent) 230deg,
+    var(--beat-active) 330deg,
+    color-mix(in srgb, white 70%, var(--beat-active)) 355deg,
+    color-mix(in srgb, var(--beat-active) 25%, transparent) 360deg
+  );
+  animation: glow-spin 1.4s linear infinite;
+}
+.host.beat-active {
+  box-shadow: 0 0 6px color-mix(in srgb, var(--beat-active) 35%, transparent);
+}
+@keyframes glow-spin {
+  to {
+    --glow-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host::after {
+    animation: none !important;
   }
 }

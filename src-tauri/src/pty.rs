@@ -4,9 +4,11 @@
 //! (Windows). A PTY is a pair: the *slave* end looks like a real terminal to
 //! the shell, and we hold the *master* end to read its output and write input.
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::thread;
 
@@ -27,16 +29,35 @@ pub struct PtySession {
     pub child: Box<dyn Child + Send>,
 }
 
+/// A session's id: a small number handed to the frontend by `pty_spawn` and
+/// passed back with every write, resize and kill. Ids are never reused while
+/// the app runs, so a late message about a closed session can't hit a new one.
+pub type SessionId = u32;
+
 /// App-wide PTY state, registered with `app.manage(...)`.
 ///
 /// Tauri hands managed state out as a shared reference (`&PtyState`), and it
 /// is touched from several threads: commands (sync commands run on the main
-/// thread), the reader thread, and the shutdown hook. A `Mutex` makes that
+/// thread), the reader threads, and the shutdown hook. A `Mutex` makes that
 /// safe: `lock()` waits until no one else holds it. Keep each lock short and
 /// never block while holding it, or the window freezes.
-/// `Option` because there is no shell until the frontend asks for one.
+///
+/// Several sessions run at once (RKTTY-29): one per host you've opened, so a
+/// long command on one host keeps going while you work on another. The map
+/// goes from session id to its handles.
 #[derive(Default)]
-pub struct PtyState(pub Mutex<Option<PtySession>>);
+pub struct PtyState {
+    pub sessions: Mutex<HashMap<SessionId, PtySession>>,
+    /// The next id to hand out. An atomic counter needs no lock.
+    next_id: AtomicU32,
+}
+
+impl PtyState {
+    /// Reserve a fresh session id (starting at 1).
+    pub fn new_id(&self) -> SessionId {
+        self.next_id.fetch_add(1, Ordering::Relaxed) + 1
+    }
+}
 
 /// The user's shell: `$SHELL`, falling back to zsh (the macOS default).
 fn user_shell() -> String {
@@ -55,6 +76,11 @@ pub struct SshTarget {
     /// Empty means "let ssh decide" (ssh config or the local user name).
     #[serde(default)]
     pub user: String,
+    /// Load rackTTY's shell integration on the host (RKTTY-32), so the
+    /// heartbeat can tell a running command from an idle prompt there. Off for
+    /// hosts whose login isn't a Unix shell (switches, firewalls, appliances).
+    #[serde(default)]
+    pub integration: bool,
 }
 
 /// The command line for a target: the user's login shell, or `ssh` to a host.
@@ -92,7 +118,14 @@ fn command_for(
         format!("{}@{}", t.user, t.host)
     };
     let mut cmd = CommandBuilder::new("ssh");
-    cmd.args(["-p", &t.port.to_string(), "--", &dest]);
+    if t.integration && !shell_integration::opted_out() {
+        // Run our bootstrap instead of the bare login shell. Giving ssh a
+        // command turns off its automatic terminal, so ask for one with -t.
+        cmd.args(["-t", "-p", &t.port.to_string(), "--", &dest]);
+        cmd.arg(shell_integration::remote_command());
+    } else {
+        cmd.args(["-p", &t.port.to_string(), "--", &dest]);
+    }
     Ok(cmd)
 }
 
@@ -100,6 +133,7 @@ fn command_for(
 /// shell when `target` is None, otherwise `ssh` to that host.
 pub fn spawn_session(
     app: AppHandle,
+    id: SessionId,
     target: Option<&SshTarget>,
     rows: u16,
     cols: u16,
@@ -142,8 +176,7 @@ pub fn spawn_session(
     // Reader and writer are separate handles onto the same master fd, so each
     // background thread can own one while `master` stays in managed state.
     let reader = pair.master.try_clone_reader()?;
-    let pid = child.process_id().unwrap_or(0);
-    spawn_reader(app, pid, reader, on_output, on_exit);
+    spawn_reader(app, id, reader, on_output, on_exit);
     let input = spawn_writer(pair.master.take_writer()?);
 
     Ok(PtySession {
@@ -163,7 +196,7 @@ pub fn spawn_session(
 /// reports its exit code on `on_exit`.
 fn spawn_reader(
     app: AppHandle,
-    pid: u32,
+    id: SessionId,
     mut reader: Box<dyn Read + Send>,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Option<u32>>,
@@ -186,17 +219,14 @@ fn spawn_reader(
             }
         }
 
-        // Reap the shell so it doesn't linger as a zombie. Only if it's still
-        // *our* session: a dev reload or window close may already have
-        // replaced or shut it down. `app.state()` is how a thread without a
+        // Reap the shell so it doesn't linger as a zombie. Only if the session
+        // is still in the map: it may already have been closed (`kill`) or shut
+        // down with the window. `app.state()` is how a thread without a
         // command's `State<...>` argument reaches managed state.
         let state = app.state::<PtyState>();
         let mut session = {
-            let mut slot = state.0.lock().unwrap_or_else(|e| e.into_inner());
-            match slot.as_ref() {
-                Some(s) if s.child.process_id() == Some(pid) => slot.take(),
-                _ => None,
-            }
+            let mut map = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            map.remove(&id)
             // The lock is released here, before the (possibly slow) wait below.
         };
         let code = session
@@ -287,16 +317,39 @@ pub fn input_mode(_master: &dyn MasterPty) -> Option<InputMode> {
     None
 }
 
-/// Stop the shell and wait for it, so no process outlives the window.
+/// Hang up one session and wait for it. Its reader thread then sees EOF and
+/// reports the exit on the session's `on_exit` channel.
+fn stop(mut s: PtySession) {
+    // portable-pty sends SIGHUP (what a terminal closing normally does),
+    // waits briefly, then SIGKILLs if the shell ignores it.
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    // Dropping `s` closes the master, which hangs up anything else still
+    // attached to the PTY (e.g. a vim the shell started).
+}
+
+/// Close one session (the sidebar's close button). Unknown ids are ignored:
+/// the session may have exited on its own a moment ago.
+pub fn kill(state: &PtyState, id: SessionId) {
+    let session = state
+        .sessions
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&id);
+    if let Some(s) = session {
+        stop(s);
+    }
+}
+
+/// Stop every shell and wait for them, so no process outlives the window.
 pub fn shutdown(state: &PtyState) {
-    let session = state.0.lock().unwrap_or_else(|e| e.into_inner()).take();
-    if let Some(mut s) = session {
-        // portable-pty sends SIGHUP (what a terminal closing normally does),
-        // waits briefly, then SIGKILLs if the shell ignores it.
-        let _ = s.child.kill();
-        let _ = s.child.wait();
-        // Dropping `s` closes the master, which hangs up anything else still
-        // attached to the PTY (e.g. a vim the shell started).
+    // Take them all out first, then stop them without holding the lock.
+    let sessions: Vec<PtySession> = {
+        let mut map = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        map.drain().map(|(_, s)| s).collect()
+    };
+    for s in sessions {
+        stop(s);
     }
 }
 
@@ -318,6 +371,7 @@ mod tests {
             host: host.into(),
             port,
             user: user.into(),
+            integration: false,
         }
     }
 
@@ -327,6 +381,16 @@ mod tests {
             argv(&target("r630.lan", 2222, "root")),
             ["ssh", "-p", "2222", "--", "root@r630.lan"]
         );
+    }
+
+    #[test]
+    fn ssh_with_integration_runs_the_bootstrap() {
+        let mut t = target("r630.lan", 22, "root");
+        t.integration = true;
+        let a = argv(&t);
+        assert_eq!(a[..6], ["ssh", "-t", "-p", "22", "--", "root@r630.lan"]);
+        assert!(a[6].starts_with("exec /bin/sh -c '"), "{}", a[6]);
+        assert_eq!(a.len(), 7);
     }
 
     #[test]

@@ -1,13 +1,29 @@
-import { Host, hostLabel, loadHosts, saveHosts } from "./hosts";
+import { DrawerSpec, Host, Layout, hostLabel, loadHosts, saveHosts } from "./hosts";
+import { Beat } from "./beat";
 
 /** What the terminal is connected to: the local shell or a saved host. */
-export type Target = { kind: "local" } | { kind: "host"; host: Host };
+export type Target =
+  /** The local shell. `id` names extra local sessions ("local-2"...); none means the first. */
+  | { kind: "local"; id?: string; name?: string }
+  | { kind: "host"; host: Host };
 
 export interface SidebarOptions {
   /** Called when the user clicks an entry. */
   onSelect: (target: Target) => void;
   /** Called after the host list changes (load, add, edit, delete). */
   onHostsChanged?: (hosts: Host[]) => void;
+  /** Called when the user clicks an entry's close button. */
+  onClose?: (id: string) => void;
+  /** Called when the user clicks + on the Local shell row. */
+  onNewLocal?: () => void;
+  /** Called after the list is redrawn (its badges are new elements). */
+  onRender?: () => void;
+}
+
+/** A session's heartbeat as shown around its sidebar entry. */
+interface Glow {
+  state: Beat;
+  tooltip: string;
 }
 
 const LOCAL_ID = "local";
@@ -18,6 +34,12 @@ export class Sidebar {
   private activeId = LOCAL_ID;
   /** Host being edited in the dialog; null when adding a new one. */
   private editing: Host | null = null;
+  /** Heartbeat per entry with an open session (RKTTY-31). */
+  private glows = new Map<string, Glow>();
+  /** Entries floated to the top because their session needs you (RKTTY-33). */
+  private needsYou = new Set<string>();
+  /** Extra local sessions opened with +, listed under Local shell. */
+  private extraLocals: { id: string; name: string }[] = [];
 
   private list = document.getElementById("host-list") as HTMLUListElement;
   private dialog = document.getElementById("host-dialog") as HTMLDialogElement;
@@ -52,11 +74,61 @@ export class Sidebar {
     return this.hosts;
   }
 
+  /** Add hosts (from the ssh config import). False if saving failed. */
+  async addHosts(hosts: Host[]): Promise<boolean> {
+    return this.persist([...this.hosts, ...hosts], (err) => alert(`Could not save: ${err}`));
+  }
+
   setActive(id: string): void {
     this.activeId = id;
     for (const li of this.list.querySelectorAll<HTMLLIElement>(".host")) {
       li.classList.toggle("active", li.dataset.id === id);
     }
+  }
+
+  /** List an extra local session under Local shell (or drop it with `removeLocal`). */
+  addLocal(id: string, name: string): void {
+    this.extraLocals.push({ id, name });
+    this.render();
+  }
+
+  removeLocal(id: string): void {
+    this.extraLocals = this.extraLocals.filter((l) => l.id !== id);
+    this.render();
+  }
+
+  /**
+   * Show a session's heartbeat as a light around its entry (RKTTY-31), or
+   * clear it (null) when the session is closed.
+   */
+  setGlow(id: string, glow: Glow | null): void {
+    if (glow) this.glows.set(id, glow);
+    else this.glows.delete(id);
+    const li = this.entryFor(id);
+    if (li) this.paintGlow(li);
+  }
+
+  /** Float an entry to the top until its session is visited (RKTTY-33). */
+  setNeedsYou(id: string, on: boolean): void {
+    if (on) this.needsYou.add(id);
+    else this.needsYou.delete(id);
+    this.entryFor(id)?.classList.toggle("needs-you", on);
+  }
+
+  private entryFor(id: string): HTMLLIElement | null {
+    return this.list.querySelector(`.host[data-id="${CSS.escape(id)}"]`);
+  }
+
+  /** Classes and tooltip for an entry's glow, from `glows`. */
+  private paintGlow(li: HTMLLIElement): void {
+    const id = li.dataset.id!;
+    const glow = this.glows.get(id);
+    // Drop the previous beat-* class, keep the rest.
+    for (const c of [...li.classList]) if (c.startsWith("beat-")) li.classList.remove(c);
+    li.classList.toggle("open", !!glow);
+    if (glow) li.classList.add(`beat-${glow.state}`);
+    const addr = li.dataset.addr ?? "";
+    li.title = glow ? `${addr}\n${glow.tooltip}` : addr;
   }
 
   /** The badge element for a host, so status updates don't re-render the list. */
@@ -68,11 +140,27 @@ export class Sidebar {
 
   private render(): void {
     this.list.replaceChildren();
-    this.list.append(
-      this.entry(LOCAL_ID, "Local shell", "this Mac", "local", () =>
-        this.opts.onSelect({ kind: "local" }),
-      ),
+    const local = this.entry(LOCAL_ID, "Local shell", "this Mac", "local", () =>
+      this.opts.onSelect({ kind: "local" }),
     );
+    // + opens another local shell alongside this one.
+    const add = document.createElement("button");
+    add.className = "host-edit";
+    add.title = "New local shell";
+    add.textContent = "+";
+    add.addEventListener("click", (e) => {
+      e.stopPropagation(); // don't also switch to the first local shell
+      this.opts.onNewLocal?.();
+    });
+    local.append(add);
+    this.list.append(local);
+    for (const l of this.extraLocals) {
+      this.list.append(
+        this.entry(l.id, l.name, "this Mac", "local", () =>
+          this.opts.onSelect({ kind: "local", id: l.id, name: l.name }),
+        ),
+      );
+    }
     for (const h of this.hosts) {
       const li = this.entry(h.id, h.name, hostLabel(h), "", () =>
         this.opts.onSelect({ kind: "host", host: h }),
@@ -94,6 +182,7 @@ export class Sidebar {
       empty.textContent = "No saved hosts yet.";
       this.list.append(empty);
     }
+    this.opts.onRender?.();
   }
 
   private entry(
@@ -121,8 +210,20 @@ export class Sidebar {
     a.textContent = addr;
     text.append(n, a);
 
-    li.append(badge, text);
-    li.title = addr;
+    // Close the session (shown on hover while one is open).
+    const close = document.createElement("button");
+    close.className = "host-close";
+    close.title = "Close session";
+    close.textContent = "×";
+    close.addEventListener("click", (e) => {
+      e.stopPropagation(); // don't also connect
+      this.opts.onClose?.(id);
+    });
+
+    li.append(badge, text, close);
+    li.dataset.addr = addr;
+    li.classList.toggle("needs-you", this.needsYou.has(id));
+    this.paintGlow(li);
     li.addEventListener("click", onClick);
     return li;
   }
@@ -147,6 +248,18 @@ export class Sidebar {
     this.field("host").value = host?.host ?? "";
     this.field("user").value = host?.user ?? "";
     this.field("port").value = String(host?.port ?? 22);
+    this.field("shellIntegration").checked = host?.shellIntegration ?? true;
+    this.field("checkHost").value = host?.checkHost ?? "";
+    (document.getElementById("check-section") as HTMLDetailsElement).open = !!host?.checkHost;
+    for (const side of ["bottom", "right"] as const) {
+      const d = host?.layout?.[side];
+      this.field(`${side}Command`).value = d?.command ?? "";
+      this.field(`${side}OnHost`).checked = d?.onHost ?? false;
+      this.field(`${side}Open`).checked = d?.open ?? false;
+    }
+    (document.getElementById("layout-section") as HTMLDetailsElement).open = !!(
+      host?.layout?.bottom || host?.layout?.right
+    );
     this.formError.hidden = true;
     this.deleteBtn.hidden = !host;
     this.deleteBtn.classList.remove("confirm");
@@ -160,15 +273,21 @@ export class Sidebar {
     const host = this.field("host").value.trim();
     const user = this.field("user").value.trim();
     const port = Number(this.field("port").value);
+    const shellIntegration = this.field("shellIntegration").checked;
+    const checkHost = this.field("checkHost").value.trim();
+    const layout = this.readLayout();
     if (!name || !host) return this.showFormError("Name and host are required.");
     if (/\s/.test(host) || host.startsWith("-")) return this.showFormError("Host can't contain spaces or start with '-'.");
     if (user && (/[\s@]/.test(user) || user.startsWith("-")))
       return this.showFormError("User can't contain spaces or '@', or start with '-'.");
     if (!Number.isInteger(port) || port < 1 || port > 65535) return this.showFormError("Port must be 1 to 65535.");
+    if (/\s/.test(checkHost) || checkHost.startsWith("-"))
+      return this.showFormError("Check address can't contain spaces or start with '-'.");
 
+    const fields = { name, host, user, port, shellIntegration, checkHost, layout };
     const next = this.editing
-      ? this.hosts.map((h) => (h.id === this.editing!.id ? { ...h, name, host, user, port } : h))
-      : [...this.hosts, { id: crypto.randomUUID(), name, host, user, port }];
+      ? this.hosts.map((h) => (h.id === this.editing!.id ? { ...h, ...fields } : h))
+      : [...this.hosts, { id: crypto.randomUUID(), ...fields }];
     if (await this.persist(next)) this.dialog.close();
   }
 
@@ -184,11 +303,24 @@ export class Sidebar {
     if (await this.persist(this.hosts.filter((h) => h.id !== id))) this.dialog.close();
   }
 
-  private async persist(next: Host[]): Promise<boolean> {
+  /** The Drawers section of the dialog; null when nothing is set. */
+  private readLayout(): Layout | null {
+    const spec = (side: "bottom" | "right"): DrawerSpec | null => {
+      const command = this.field(`${side}Command`).value.trim();
+      const onHost = this.field(`${side}OnHost`).checked;
+      const open = this.field(`${side}Open`).checked;
+      return command || onHost || open ? { command, onHost, open } : null;
+    };
+    const bottom = spec("bottom");
+    const right = spec("right");
+    return bottom || right ? { bottom, right } : null;
+  }
+
+  private async persist(next: Host[], onError = (err: unknown) => this.showFormError(`Could not save: ${err}`)): Promise<boolean> {
     try {
       await saveHosts(next);
     } catch (err) {
-      this.showFormError(`Could not save: ${err}`);
+      onError(err);
       return false;
     }
     this.hosts = next;
