@@ -56,12 +56,17 @@ body {
 }
 
 .host {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
   border-radius: 6px;
   cursor: pointer;
+}
+/* A little space so neighboring glows (RKTTY-31) don't merge. */
+.host + .host {
+  margin-top: 3px;
 }
 .host:hover {
   background: var(--panel-hover);
@@ -354,5 +359,85 @@ dialog button.danger.confirm {
   #heartbeat::before {
     animation: none !important;
     transition: none;
+  }
+}
+
+/* Heartbeat glow around a host in the sidebar (RKTTY-31): every open session
+ * lights its entry with the heartbeat line's colors, so a command that hangs
+ * on one host shows while you work on another. The ring is the entry's
+ * ::after, masked down to a 1.5px border; the outer glow is the entry's own
+ * box-shadow. */
+@property --glow-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.host::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: var(--ring, transparent);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+.host {
+  transition: box-shadow 300ms ease;
+}
+.host.open::after {
+  opacity: 1;
+}
+.host.beat-idle,
+.host.beat-passive {
+  --ring: var(--beat-idle);
+}
+.host.beat-busy {
+  --ring: color-mix(in srgb, var(--beat-active) 55%, transparent);
+}
+.host.beat-quiet {
+  --ring: var(--beat-quiet);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--beat-quiet) 45%, transparent);
+}
+.host.beat-stuck {
+  --ring: var(--beat-stuck);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--beat-stuck) 65%, transparent);
+}
+.host.beat-waiting {
+  --ring: var(--beat-waiting);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--beat-waiting) 60%, transparent);
+}
+.host.beat-waiting::after {
+  animation: beat-breathe 1.6s ease-in-out infinite;
+}
+
+/* Producing output: a light runs around the entry's edge. */
+.host.beat-active::after {
+  background: conic-gradient(
+    from var(--glow-angle),
+    color-mix(in srgb, var(--beat-active) 25%, transparent) 0deg,
+    color-mix(in srgb, var(--beat-active) 25%, transparent) 230deg,
+    var(--beat-active) 330deg,
+    color-mix(in srgb, white 70%, var(--beat-active)) 355deg,
+    color-mix(in srgb, var(--beat-active) 25%, transparent) 360deg
+  );
+  animation: glow-spin 1.4s linear infinite;
+}
+.host.beat-active {
+  box-shadow: 0 0 6px color-mix(in srgb, var(--beat-active) 35%, transparent);
+}
+@keyframes glow-spin {
+  to {
+    --glow-angle: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .host::after {
+    animation: none !important;
   }
 }
