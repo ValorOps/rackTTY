@@ -94,6 +94,10 @@ RACKTTY_SHELL_INTEGRATION=0 /Applications/rackTTY.app/Contents/MacOS/racktty
 
 zsh then starts with your normal startup files only, and the line falls back to reacting to output.
 
+## Look
+
+rackTTY aims for a quiet, native Mac look: a frosted sidebar (macOS vibrancy), a title bar over the terminal showing what's running and where, soft charcoal colors and Apple's system colors. The heartbeat line and the host glow are meant to be the only bright color on screen. The frosted sidebar needs the window to be transparent, which Tauri enables through `macOSPrivateApi`. That's fine for a direct download but not allowed in the Mac App Store.
+
 ## Find, drawers and tools
 
 | Keys | What it does |

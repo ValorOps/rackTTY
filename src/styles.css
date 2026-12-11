@@ -1,17 +1,23 @@
 :root {
-  --sidebar-width: 220px;
-  --bg: #000;
-  --panel: #121214;
-  --panel-hover: #1c1c20;
-  --panel-active: #26303d;
-  --border: #2a2a2e;
-  --text: #d0d0d0;
-  --muted: #808088;
-  --accent: #4c8dff;
-  --up: #3ecf6e;
-  --down: #f0524f;
-  --unknown: #6a6a72;
-  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  /* "Quiet native Mac": soft charcoal, Apple's system colors, one accent
+   * (blue). The heartbeat and glow are the only bright color in the frame. */
+  --sidebar-width: 224px;
+  --titlebar-height: 36px;
+  --bg: #1c1c1e;
+  --titlebar: #212123;
+  --panel: #252527;
+  --panel-raised: #2c2c2e;
+  --panel-hover: rgb(255 255 255 / 0.06);
+  --panel-active: rgb(255 255 255 / 0.1);
+  --border: rgb(255 255 255 / 0.08);
+  --text: #e5e5e7;
+  --muted: #98989d;
+  --accent: #0a84ff;
+  --up: #30d158;
+  --down: #ff453a;
+  --unknown: #636366;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
   font-size: 13px;
   color: var(--text);
 }
@@ -23,6 +29,54 @@ body {
   overflow: hidden;
   background: var(--bg);
 }
+/* In the Mac app the sidebar is frosted glass (macOS vibrancy): the window
+ * is transparent and only the sidebar lets the blur show through. */
+html.vibrant,
+html.vibrant body {
+  background: transparent;
+}
+html.vibrant #sidebar {
+  background: rgb(30 30 32 / 0.35);
+}
+
+/* Room for the window buttons at the top of the sidebar; drags the window. */
+.window-drag {
+  flex: none;
+  height: 38px;
+}
+
+/* Title bar over the terminal: what's running and where. */
+#titlebar {
+  position: absolute;
+  top: 0;
+  left: var(--sidebar-width);
+  right: 0;
+  height: var(--titlebar-height);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  box-sizing: border-box;
+  background: var(--titlebar);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#title-name {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#title-detail {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 /* Sidebar on the left, terminal fills the rest of the window. */
 #sidebar {
@@ -32,7 +86,7 @@ body {
   display: flex;
   flex-direction: column;
   background: var(--panel);
-  border-right: 1px solid var(--border);
+  border-right: 1px solid rgb(0 0 0 / 0.5);
   box-sizing: border-box;
   user-select: none;
   -webkit-user-select: none;
@@ -42,11 +96,9 @@ body {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 8px 8px 6px 12px;
+  padding: 0 8px 4px 16px;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -58,7 +110,7 @@ body {
   gap: 3px;
   list-style: none;
   margin: 0;
-  padding: 0 6px;
+  padding: 0 8px;
   flex: 1;
   overflow-y: auto;
 }
@@ -67,10 +119,10 @@ body {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  cursor: pointer;
+  gap: 9px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  cursor: default;
 }
 .host:hover {
   background: var(--panel-hover);
@@ -81,14 +133,13 @@ body {
 
 .badge {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--unknown);
 }
 .badge.up {
   background: var(--up);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--up) 60%, transparent);
 }
 .badge.down {
   background: var(--down);
@@ -115,6 +166,9 @@ body {
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+.host-name {
+  font-size: 13px;
 }
 .host-name,
 .host-addr {
@@ -178,7 +232,8 @@ body {
  * (RKTTY-30); only the visible one is shown. */
 #workspace {
   position: absolute;
-  inset: 0 0 0 var(--sidebar-width);
+  inset: var(--titlebar-height) 0 0 var(--sidebar-width);
+  background: var(--bg);
   display: grid;
   grid-template: "main right" 1fr "bottom bottom" 0 / 1fr 0;
 }
@@ -212,7 +267,7 @@ body {
 .pane > .term {
   position: absolute;
   inset: 0;
-  padding: 4px;
+  padding: 6px 4px 4px 10px;
   box-sizing: border-box;
 }
 .pane > .term[hidden] {
@@ -265,8 +320,7 @@ body {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 6px 8px;
-  border-top: 1px solid var(--border);
+  padding: 8px 10px 10px;
 }
 #awake-btn.awake-on,
 #awake-btn.awake-running {
@@ -283,7 +337,7 @@ body {
   z-index: 5;
   display: grid;
   place-items: center;
-  background: rgb(0 0 0 / 0.35);
+  background: rgb(0 0 0 / 0.25);
 }
 #float[hidden] {
   display: none;
@@ -294,10 +348,10 @@ body {
   height: min(560px, 80%);
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 12px;
   background: var(--bg);
-  box-shadow: 0 18px 50px rgb(0 0 0 / 0.6);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
   overflow: hidden;
 }
 .float-card header {
@@ -305,7 +359,7 @@ body {
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
-  background: var(--panel);
+  background: var(--titlebar);
   border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
@@ -347,10 +401,10 @@ body {
   align-items: center;
   gap: 4px;
   padding: 5px 6px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 9px;
+  background: var(--panel-raised);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
 }
 #find-bar[hidden] {
   display: none;
@@ -394,14 +448,15 @@ dialog {
   width: 340px;
   max-height: 88vh;
   overflow-y: auto;
-  padding: 18px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel);
+  padding: 20px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 12px;
+  background: var(--panel-raised);
   color: var(--text);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
 }
 dialog::backdrop {
-  background: rgb(0 0 0 / 0.5);
+  background: rgb(0 0 0 / 0.35);
 }
 dialog h2 {
   margin: 0 0 12px;
@@ -417,9 +472,9 @@ dialog label {
 }
 dialog input {
   padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg);
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.25);
   color: var(--text);
   font: inherit;
   font-size: 13px;
@@ -427,6 +482,7 @@ dialog input {
 dialog input:focus {
   outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 dialog .row {
   display: flex;
@@ -465,10 +521,10 @@ dialog .spacer {
   flex: 1;
 }
 dialog button {
-  padding: 6px 12px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--panel-hover);
+  padding: 5px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.12);
   color: var(--text);
   font: inherit;
   cursor: pointer;
@@ -581,11 +637,11 @@ dialog select {
  * The element is 4px tall (easier to hover for the tooltip); the visible
  * line is its 2px ::before. Colors per state, see src/beat.ts. */
 :root {
-  --beat-idle: #2e2e34;
-  --beat-active: #3ecf6e;
-  --beat-quiet: #f0a63c;
-  --beat-stuck: #f0524f;
-  --beat-waiting: #a58bff;
+  --beat-idle: rgb(255 255 255 / 0.07);
+  --beat-active: #30d158;
+  --beat-quiet: #ff9f0a;
+  --beat-stuck: #ff453a;
+  --beat-waiting: #bf5af2;
 }
 .beat-line {
   position: absolute;

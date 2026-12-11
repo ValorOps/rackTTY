@@ -9,6 +9,7 @@ import { FindBar } from "./find";
 import { KeepAwake } from "./awake";
 import { Tool, ToolsDialog, loadTools, saveTools, toolForKey } from "./tools";
 import { ImportDialog } from "./importer";
+import { hostLabel } from "./hosts";
 
 type Side = "bottom" | "right";
 const SIDES: Side[] = ["bottom", "right"];
@@ -147,6 +148,7 @@ function show(ws: Workspace): void {
   sidebar.setActive(ws.key);
   paintLine(mainLine, ws.main.beat.current);
   attention.visited(ws.main);
+  paintTitle();
 }
 
 /** Show the drawer panes the current workspace has open. */
@@ -391,6 +393,32 @@ window.addEventListener(
   true,
 );
 
+// ---- title bar ----
+
+const titleName = document.getElementById("title-name")!;
+const titleDetail = document.getElementById("title-detail")!;
+
+/**
+ * The bar above the terminal: what the visible session is doing (the running
+ * command, or its name) and where (its folder, or the host). Like a Mac
+ * window title, it also drags the window.
+ */
+function paintTitle(): void {
+  const s = current?.main;
+  if (!s) return;
+  const c = s.commands;
+  const name = s.running && c.phase === "running" && c.command ? c.command : s.name;
+  const where =
+    s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
+  if (titleName.textContent !== name) titleName.textContent = name;
+  if (titleDetail.textContent !== where) titleDetail.textContent = where;
+}
+
+// Vibrancy (the frosted sidebar) only exists in the Mac app.
+if ("__TAURI_INTERNALS__" in window && /Mac/.test(navigator.userAgent)) {
+  document.documentElement.classList.add("vibrant");
+}
+
 // ---- the rest of the app ----
 
 const find = new FindBar();
@@ -405,6 +433,7 @@ window.setInterval(() => {
     if (s.running && s.commands.phase === "running") busy = true;
   }
   awake.setBusy(busy);
+  paintTitle();
   for (const ws of workspaces.values()) {
     if (ws.main.target.kind === "host") status.setConnected(ws.key, ws.main.running);
   }
