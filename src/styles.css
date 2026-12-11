@@ -1,15 +1,332 @@
+:root {
+  --sidebar-width: 220px;
+  --bg: #000;
+  --panel: #121214;
+  --panel-hover: #1c1c20;
+  --panel-active: #26303d;
+  --border: #2a2a2e;
+  --text: #d0d0d0;
+  --muted: #808088;
+  --accent: #4c8dff;
+  --up: #3ecf6e;
+  --down: #f0524f;
+  --unknown: #6a6a72;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  font-size: 13px;
+  color: var(--text);
+}
+
 html,
 body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #000;
+  background: var(--bg);
 }
 
-/* The terminal fills the whole window; padding keeps glyphs off the edge. */
+/* Sidebar on the left, terminal fills the rest of the window. */
+#sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--sidebar-width);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sidebar-head {
+  padding: 12px 12px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+#host-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 6px;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.host {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.host:hover {
+  background: var(--panel-hover);
+}
+.host.active {
+  background: var(--panel-active);
+}
+
+.badge {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--unknown);
+}
+.badge.up {
+  background: var(--up);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--up) 60%, transparent);
+}
+.badge.down {
+  background: var(--down);
+}
+.badge.local {
+  background: transparent;
+  border: 1px solid var(--muted);
+  box-sizing: border-box;
+}
+
+.host-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.host-name,
+.host-addr {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.host-addr {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.host-edit {
+  visibility: hidden;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+.host:hover .host-edit {
+  visibility: visible;
+}
+.host-edit:hover {
+  color: var(--text);
+}
+
+.sidebar-empty {
+  padding: 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#add-host {
+  margin: 8px;
+  padding: 7px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+#add-host:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+/* The terminal fills the rest; padding keeps glyphs off the edge. */
 #terminal {
   position: absolute;
-  inset: 0;
+  inset: 0 0 0 var(--sidebar-width);
   padding: 4px;
   box-sizing: border-box;
+}
+
+/* Add / edit host dialog. */
+dialog {
+  width: 340px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+dialog h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+dialog label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+dialog input {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+dialog input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+dialog .row {
+  display: flex;
+  gap: 10px;
+}
+dialog .row label {
+  flex: 1;
+  min-width: 0;
+}
+dialog .row label.port {
+  flex: 0 0 80px;
+}
+dialog .actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+dialog .spacer {
+  flex: 1;
+}
+dialog button {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel-hover);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+dialog button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+dialog button.danger {
+  color: var(--down);
+}
+dialog button.danger.confirm {
+  background: var(--down);
+  border-color: var(--down);
+  color: #fff;
+}
+.error {
+  margin: 0 0 8px;
+  color: var(--down);
+  font-size: 12px;
+}
+
+/* Heartbeat line (RKTTY-26): a thin bar in the terminal's top padding.
+ * The element is 4px tall (easier to hover for the tooltip); the visible
+ * line is its 2px ::before. Colors per state, see src/beat.ts. */
+:root {
+  --beat-idle: #2e2e34;
+  --beat-active: #3ecf6e;
+  --beat-quiet: #f0a63c;
+  --beat-stuck: #f0524f;
+  --beat-waiting: #a58bff;
+}
+#heartbeat {
+  position: absolute;
+  top: 0;
+  left: var(--sidebar-width);
+  right: 0;
+  height: 4px;
+  z-index: 1;
+  --beat: var(--beat-idle);
+}
+#heartbeat::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: var(--beat);
+  transition: background-color 300ms ease, opacity 300ms ease;
+}
+#heartbeat.beat-ended::before {
+  opacity: 0;
+}
+#heartbeat.beat-idle,
+#heartbeat.beat-passive {
+  --beat: var(--beat-idle);
+}
+#heartbeat.beat-active,
+#heartbeat.beat-busy {
+  --beat: var(--beat-active);
+}
+#heartbeat.beat-busy::before {
+  opacity: 0.55;
+}
+#heartbeat.beat-quiet {
+  --beat: var(--beat-quiet);
+}
+#heartbeat.beat-stuck {
+  --beat: var(--beat-stuck);
+}
+#heartbeat.beat-waiting {
+  --beat: var(--beat-waiting);
+}
+
+/* Active: a bright pulse sweeps along the line. */
+#heartbeat.beat-active::before {
+  background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, white 70%, var(--beat)) 50%,
+      transparent 100%
+    )
+    no-repeat,
+    var(--beat);
+  background-size: 30% 100%, 100% 100%;
+  animation: beat-sweep 900ms linear infinite;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--beat) 70%, transparent);
+}
+@keyframes beat-sweep {
+  from {
+    background-position: -40% 0, 0 0;
+  }
+  to {
+    background-position: 140% 0, 0 0;
+  }
+}
+
+/* Waiting for a password: a slow breathing glow so it catches the eye. */
+#heartbeat.beat-waiting::before {
+  animation: beat-breathe 1.6s ease-in-out infinite;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--beat) 80%, transparent);
+}
+#heartbeat.beat-stuck::before {
+  box-shadow: 0 0 6px color-mix(in srgb, var(--beat) 70%, transparent);
+}
+@keyframes beat-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #heartbeat::before {
+    animation: none !important;
+    transition: none;
+  }
 }

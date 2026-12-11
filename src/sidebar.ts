@@ -1,0 +1,204 @@
+import { Host, hostLabel, loadHosts, saveHosts } from "./hosts";
+
+/** What the terminal is connected to: the local shell or a saved host. */
+export type Target = { kind: "local" } | { kind: "host"; host: Host };
+
+export interface SidebarOptions {
+  /** Called when the user clicks an entry. */
+  onSelect: (target: Target) => void;
+  /** Called after the host list changes (load, add, edit, delete). */
+  onHostsChanged?: (hosts: Host[]) => void;
+}
+
+const LOCAL_ID = "local";
+
+export class Sidebar {
+  private hosts: Host[] = [];
+  /** id of the highlighted entry: LOCAL_ID or a host id. */
+  private activeId = LOCAL_ID;
+  /** Host being edited in the dialog; null when adding a new one. */
+  private editing: Host | null = null;
+
+  private list = document.getElementById("host-list") as HTMLUListElement;
+  private dialog = document.getElementById("host-dialog") as HTMLDialogElement;
+  private form = document.getElementById("host-form") as HTMLFormElement;
+  private formTitle = document.getElementById("host-form-title")!;
+  private formError = document.getElementById("host-form-error")!;
+  private deleteBtn = document.getElementById("host-delete") as HTMLButtonElement;
+
+  constructor(private opts: SidebarOptions) {
+    document.getElementById("add-host")!.addEventListener("click", () => this.openForm(null));
+    document.getElementById("host-cancel")!.addEventListener("click", () => this.dialog.close());
+    this.form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      void this.submitForm();
+    });
+    this.deleteBtn.addEventListener("click", () => void this.deleteClicked());
+  }
+
+  async load(): Promise<void> {
+    try {
+      this.hosts = await loadHosts();
+    } catch (err) {
+      // Don't start empty: the next save would overwrite the user's file.
+      this.renderError(`Could not load hosts: ${err}`);
+      return;
+    }
+    this.render();
+    this.opts.onHostsChanged?.(this.hosts);
+  }
+
+  getHosts(): Host[] {
+    return this.hosts;
+  }
+
+  setActive(id: string): void {
+    this.activeId = id;
+    for (const li of this.list.querySelectorAll<HTMLLIElement>(".host")) {
+      li.classList.toggle("active", li.dataset.id === id);
+    }
+  }
+
+  /** The badge element for a host, so status updates don't re-render the list. */
+  badgeFor(id: string): HTMLElement | null {
+    return this.list.querySelector(`.host[data-id="${CSS.escape(id)}"] .badge`);
+  }
+
+  // ---- rendering ----
+
+  private render(): void {
+    this.list.replaceChildren();
+    this.list.append(
+      this.entry(LOCAL_ID, "Local shell", "this Mac", "local", () =>
+        this.opts.onSelect({ kind: "local" }),
+      ),
+    );
+    for (const h of this.hosts) {
+      const li = this.entry(h.id, h.name, hostLabel(h), "", () =>
+        this.opts.onSelect({ kind: "host", host: h }),
+      );
+      const edit = document.createElement("button");
+      edit.className = "host-edit";
+      edit.title = "Edit host";
+      edit.textContent = "✎";
+      edit.addEventListener("click", (e) => {
+        e.stopPropagation(); // don't also connect
+        this.openForm(h);
+      });
+      li.append(edit);
+      this.list.append(li);
+    }
+    if (this.hosts.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "sidebar-empty";
+      empty.textContent = "No saved hosts yet.";
+      this.list.append(empty);
+    }
+  }
+
+  private entry(
+    id: string,
+    name: string,
+    addr: string,
+    badgeClass: string,
+    onClick: () => void,
+  ): HTMLLIElement {
+    const li = document.createElement("li");
+    li.className = "host";
+    li.dataset.id = id;
+    li.classList.toggle("active", id === this.activeId);
+
+    const badge = document.createElement("span");
+    badge.className = `badge ${badgeClass}`.trim();
+
+    const text = document.createElement("div");
+    text.className = "host-text";
+    const n = document.createElement("span");
+    n.className = "host-name";
+    n.textContent = name;
+    const a = document.createElement("span");
+    a.className = "host-addr";
+    a.textContent = addr;
+    text.append(n, a);
+
+    li.append(badge, text);
+    li.title = addr;
+    li.addEventListener("click", onClick);
+    return li;
+  }
+
+  private renderError(message: string): void {
+    const li = document.createElement("li");
+    li.className = "sidebar-empty error";
+    li.textContent = message;
+    this.list.replaceChildren(li);
+  }
+
+  // ---- add / edit / delete ----
+
+  private field(name: string): HTMLInputElement {
+    return this.form.elements.namedItem(name) as HTMLInputElement;
+  }
+
+  private openForm(host: Host | null): void {
+    this.editing = host;
+    this.formTitle.textContent = host ? "Edit host" : "Add host";
+    this.field("name").value = host?.name ?? "";
+    this.field("host").value = host?.host ?? "";
+    this.field("user").value = host?.user ?? "";
+    this.field("port").value = String(host?.port ?? 22);
+    this.formError.hidden = true;
+    this.deleteBtn.hidden = !host;
+    this.deleteBtn.classList.remove("confirm");
+    this.deleteBtn.textContent = "Delete";
+    this.dialog.showModal();
+    this.field("name").focus();
+  }
+
+  private async submitForm(): Promise<void> {
+    const name = this.field("name").value.trim();
+    const host = this.field("host").value.trim();
+    const user = this.field("user").value.trim();
+    const port = Number(this.field("port").value);
+    if (!name || !host) return this.showFormError("Name and host are required.");
+    if (/\s/.test(host) || host.startsWith("-")) return this.showFormError("Host can't contain spaces or start with '-'.");
+    if (user && (/[\s@]/.test(user) || user.startsWith("-")))
+      return this.showFormError("User can't contain spaces or '@', or start with '-'.");
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return this.showFormError("Port must be 1 to 65535.");
+
+    const next = this.editing
+      ? this.hosts.map((h) => (h.id === this.editing!.id ? { ...h, name, host, user, port } : h))
+      : [...this.hosts, { id: crypto.randomUUID(), name, host, user, port }];
+    if (await this.persist(next)) this.dialog.close();
+  }
+
+  /** Delete takes two clicks: the first turns the button red and asks again. */
+  private async deleteClicked(): Promise<void> {
+    if (!this.editing) return;
+    if (!this.deleteBtn.classList.contains("confirm")) {
+      this.deleteBtn.classList.add("confirm");
+      this.deleteBtn.textContent = "Click to confirm";
+      return;
+    }
+    const id = this.editing.id;
+    if (await this.persist(this.hosts.filter((h) => h.id !== id))) this.dialog.close();
+  }
+
+  private async persist(next: Host[]): Promise<boolean> {
+    try {
+      await saveHosts(next);
+    } catch (err) {
+      this.showFormError(`Could not save: ${err}`);
+      return false;
+    }
+    this.hosts = next;
+    this.render();
+    this.opts.onHostsChanged?.(this.hosts);
+    return true;
+  }
+
+  private showFormError(message: string): void {
+    this.formError.textContent = message;
+    this.formError.hidden = false;
+  }
+}

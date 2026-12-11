@@ -5,13 +5,16 @@
 //! the shell, and we hold the *master* end to read its output and write input.
 
 use std::io::{Read, Write};
-use std::sync::mpsc::{self, Sender};
+use std::path::Path;
 use std::sync::Mutex;
+use std::sync::mpsc::{self, Sender};
 use std::thread;
 
-use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager};
+
+use crate::shell_integration;
 
 /// The handles for one running shell.
 pub struct PtySession {
@@ -43,14 +46,68 @@ fn user_shell() -> String {
         .unwrap_or_else(|| "/bin/zsh".to_string())
 }
 
-/// Open a PTY at the given size and start the user's login shell on it.
-pub fn spawn_shell(
+/// What to run on the PTY.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshTarget {
+    pub host: String,
+    pub port: u16,
+    /// Empty means "let ssh decide" (ssh config or the local user name).
+    #[serde(default)]
+    pub user: String,
+}
+
+/// The command line for a target: the user's login shell, or `ssh` to a host.
+///
+/// SSH uses the system `ssh` binary, not a Rust SSH library, so everything in
+/// ~/.ssh/config (aliases, ProxyJump, keys, agent, known_hosts) works exactly
+/// as it does in Terminal.app. Password and host-key prompts appear in the
+/// terminal like any other output.
+///
+/// `data_dir` is the app data folder, where the zsh integration shim is
+/// written (see shell_integration.rs); `None` starts a plain shell.
+fn command_for(
+    target: Option<&SshTarget>,
+    data_dir: Option<&Path>,
+) -> anyhow::Result<CommandBuilder> {
+    let Some(t) = target else {
+        let shell = user_shell();
+        let mut cmd = CommandBuilder::new(&shell);
+        // `-l` = login shell, so ~/.zprofile etc. run like in Terminal.app.
+        cmd.arg("-l");
+        shell_integration::apply(&mut cmd, &shell, data_dir);
+        return Ok(cmd);
+    };
+    // The frontend validates these too; check again here because a value
+    // starting with '-' would be read by ssh as an option.
+    if t.host.is_empty() || t.host.starts_with('-') || t.host.chars().any(char::is_whitespace) {
+        anyhow::bail!("invalid host name {:?}", t.host);
+    }
+    if t.user.starts_with('-') || t.user.contains('@') || t.user.chars().any(char::is_whitespace) {
+        anyhow::bail!("invalid user name {:?}", t.user);
+    }
+    let dest = if t.user.is_empty() {
+        t.host.clone()
+    } else {
+        format!("{}@{}", t.user, t.host)
+    };
+    let mut cmd = CommandBuilder::new("ssh");
+    cmd.args(["-p", &t.port.to_string(), "--", &dest]);
+    Ok(cmd)
+}
+
+/// Open a PTY at the given size and start the target on it: the user's login
+/// shell when `target` is None, otherwise `ssh` to that host.
+pub fn spawn_session(
     app: AppHandle,
+    target: Option<&SshTarget>,
     rows: u16,
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Option<u32>>,
 ) -> anyhow::Result<PtySession> {
+    let data_dir = app.path().app_data_dir().ok();
+    let mut cmd = command_for(target, data_dir.as_deref())?;
     let pair = native_pty_system().openpty(PtySize {
         rows,
         cols,
@@ -58,9 +115,6 @@ pub fn spawn_shell(
         pixel_height: 0,
     })?;
 
-    let mut cmd = CommandBuilder::new(user_shell());
-    // `-l` = login shell, so ~/.zprofile etc. run like in Terminal.app.
-    cmd.arg("-l");
     cmd.env("TERM", "xterm-256color");
     // xterm.js renders 24-bit color; tools check this to use it.
     cmd.env("COLORTERM", "truecolor");
@@ -165,7 +219,11 @@ fn spawn_writer(mut writer: Box<dyn Write + Send>) -> Sender<Vec<u8>> {
     thread::spawn(move || {
         // `rx` yields messages until every Sender is dropped.
         for bytes in rx {
-            if writer.write_all(&bytes).and_then(|_| writer.flush()).is_err() {
+            if writer
+                .write_all(&bytes)
+                .and_then(|_| writer.flush())
+                .is_err()
+            {
                 break; // shell is gone
             }
         }
@@ -184,6 +242,51 @@ pub fn resize(session: &PtySession, rows: u16, cols: u16) -> anyhow::Result<()> 
     })
 }
 
+/// How the program in the foreground is reading the terminal, from the PTY's
+/// termios flags. On a Unix PTY the master side sees the same settings the
+/// program set on its side, so this works without asking the program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InputMode {
+    /// Normal line editing with echo: a shell running a command, `cat`, ...
+    Line,
+    /// Line mode with echo off: a password prompt (sudo, ssh, getpass()).
+    Password,
+    /// Raw (non-canonical) mode: vim, htop, less, ssh's live session, or a
+    /// shell's own line editor while it sits at the prompt.
+    Raw,
+}
+
+#[cfg(unix)]
+fn classify(lflag: libc::tcflag_t) -> InputMode {
+    if lflag & libc::ICANON == 0 {
+        InputMode::Raw
+    } else if lflag & libc::ECHO == 0 {
+        InputMode::Password
+    } else {
+        InputMode::Line
+    }
+}
+
+/// Read the PTY's current input mode. `None` where it can't be known
+/// (Windows ConPTY, or the PTY already closed).
+#[cfg(unix)]
+pub fn input_mode(master: &dyn MasterPty) -> Option<InputMode> {
+    let fd = master.as_raw_fd()?;
+    // SAFETY: tcgetattr only writes into the struct we pass; a zeroed termios
+    // is a valid starting value and is fully overwritten on success.
+    let mut t: libc::termios = unsafe { std::mem::zeroed() };
+    if unsafe { libc::tcgetattr(fd, &mut t) } != 0 {
+        return None;
+    }
+    Some(classify(t.c_lflag))
+}
+
+#[cfg(not(unix))]
+pub fn input_mode(_master: &dyn MasterPty) -> Option<InputMode> {
+    None
+}
+
 /// Stop the shell and wait for it, so no process outlives the window.
 pub fn shutdown(state: &PtyState) {
     let session = state.0.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -194,5 +297,105 @@ pub fn shutdown(state: &PtyState) {
         let _ = s.child.wait();
         // Dropping `s` closes the master, which hangs up anything else still
         // attached to the PTY (e.g. a vim the shell started).
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn argv(t: &SshTarget) -> Vec<String> {
+        command_for(Some(t), None)
+            .unwrap()
+            .get_argv()
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn target(host: &str, port: u16, user: &str) -> SshTarget {
+        SshTarget {
+            host: host.into(),
+            port,
+            user: user.into(),
+        }
+    }
+
+    #[test]
+    fn ssh_with_user_and_port() {
+        assert_eq!(
+            argv(&target("r630.lan", 2222, "root")),
+            ["ssh", "-p", "2222", "--", "root@r630.lan"]
+        );
+    }
+
+    #[test]
+    fn ssh_without_user() {
+        assert_eq!(
+            argv(&target("10.0.0.5", 22, "")),
+            ["ssh", "-p", "22", "--", "10.0.0.5"]
+        );
+    }
+
+    /// Spawn `sh -c script` on a real PTY and return the input modes seen
+    /// from the master side while it runs (one sample every 50 ms).
+    #[cfg(unix)]
+    fn modes_while_running(script: &str) -> Vec<InputMode> {
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", script]);
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        // Drain output so the child never blocks on a full PTY buffer.
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        thread::spawn(move || {
+            let mut buf = [0u8; 1024];
+            while matches!(reader.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        let mut seen = Vec::new();
+        for _ in 0..20 {
+            if let Some(m) = input_mode(pair.master.as_ref()) {
+                seen.push(m);
+            }
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        seen
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sees_password_prompt_mode() {
+        let seen = modes_while_running("stty -echo; sleep 2");
+        assert!(seen.contains(&InputMode::Password), "{seen:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sees_raw_mode() {
+        let seen = modes_while_running("stty raw; sleep 2");
+        assert!(seen.contains(&InputMode::Raw), "{seen:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sees_line_mode() {
+        let seen = modes_while_running("sleep 2");
+        assert!(seen.iter().all(|m| *m == InputMode::Line), "{seen:?}");
+    }
+
+    #[test]
+    fn rejects_option_like_values() {
+        assert!(command_for(Some(&target("-oProxyCommand=x", 22, "")), None).is_err());
+        assert!(command_for(Some(&target("host", 22, "-x")), None).is_err());
+        assert!(command_for(Some(&target("a b", 22, "")), None).is_err());
     }
 }
