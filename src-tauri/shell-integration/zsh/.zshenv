@@ -54,6 +54,8 @@ fi
         builtin printf '\e]133;D;%s\a' "$ret"
         _racktty_running=0
       fi
+      # OSC 7: the current folder, so a scratch shell can open there.
+      builtin printf '\e]7;file://%s%s\a' "${HOST}" "${PWD}"
       builtin printf '\e]133;A\a'
     }
 

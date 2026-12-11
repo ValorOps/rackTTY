@@ -72,16 +72,16 @@ module.exports = {
     const btn = page.locator("#awake-btn");
     const awake = () => page.evaluate(() => window.__mock.awake);
     await btn.click();
-    assert.equal(await btn.textContent(), "Awake: on");
+    assert.ok(await btn.evaluate((b) => b.classList.contains("awake-on")));
     assert.equal(await awake(), true);
     await btn.click();
-    assert.equal(await btn.textContent(), "Awake: running");
+    assert.ok(await btn.evaluate((b) => b.classList.contains("awake-running")));
     await page.waitForFunction(() => window.__mock.awake === false);
     await enter(page, "sleep 2");
     await page.waitForFunction(() => window.__mock.awake === true);
     await page.waitForFunction(() => window.__mock.awake === false, null, { timeout: 5000 });
     await btn.click();
-    assert.equal(await btn.textContent(), "Awake: off");
+    assert.ok(await btn.evaluate((b) => b.classList.contains("awake-off")));
     // Remembered across launches.
     assert.equal(await page.evaluate(() => localStorage.getItem("racktty.keepAwake")), "off");
   },
@@ -191,6 +191,34 @@ module.exports = {
     await page.keyboard.press("Meta+Alt+Digit3");
     await page.waitForFunction(() => document.querySelector("#float-body .term:not([hidden]) .xterm-rows")?.innerText.includes("tool-ran"));
     assert.equal(await page.locator("#float-where").textContent(), "on this Mac");
+  },
+
+  async "scratch shell opens in the current folder and is thrown away"(page) {
+    await enter(page, "cd /Users/dillan/claude/rackTTY");
+    await page.waitForTimeout(100);
+    await page.keyboard.press("Meta+j");
+    await page.locator("#float.scratch").waitFor();
+    assert.equal(await page.locator("#float-where").textContent(), "in ~/claude/rackTTY");
+    await page.waitForTimeout(100);
+    await enter(page, "pwd");
+    await page.waitForFunction(() => document.querySelector("#float-body .xterm-rows")?.innerText.includes("/Users/dillan/claude/rackTTY\n"));
+    const inRepo = () => page.evaluate(() => [...window.__mock.sessions.values()].filter((s) => s.cwd.endsWith("rackTTY")).length);
+    assert.equal(await inRepo(), 2);
+    // Switching hosts leaves it open; ⌘J closes it and ends the shell.
+    await entry(page, "h2").click();
+    assert.ok(await page.locator("#float").isVisible());
+    await page.keyboard.press("Meta+j");
+    await page.locator("#float").waitFor({ state: "hidden" });
+    assert.equal(await inRepo(), 1, "the scratch shell ended");
+    // The next one is a fresh shell, from the footer button, in home (h2 is a host).
+    await page.click("#scratch-btn");
+    await page.locator("#float.scratch").waitFor();
+    assert.equal(await page.locator("#float-where").textContent(), "in your home folder");
+    await page.waitForFunction(() => !document.querySelector("#float-body .xterm-rows").innerText.includes("pwd"));
+    // `exit` closes it too.
+    await page.waitForTimeout(100);
+    await enter(page, "exit");
+    await page.locator("#float").waitFor({ state: "hidden" });
   },
 };
 module.exports.helpers = { type, enter, entry, screen };

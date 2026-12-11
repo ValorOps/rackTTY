@@ -31,6 +31,8 @@ export class CommandTracker {
   lastOutputAt = 0;
   /** Called when a command finishes, with its exit status and how long it ran. */
   onFinish: ((exit: number | null, ms: number) => void) | null = null;
+  /** The shell's current folder, from OSC 7 (empty until it reports one). */
+  cwd = "";
   /** Called each time the shell shows a prompt. */
   onPrompt: (() => void) | null = null;
 
@@ -41,10 +43,17 @@ export class CommandTracker {
       this.onMarker(data);
       return true;
     });
+    // OSC 7 "file://host/path": the folder the shell is in.
+    term.parser.registerOscHandler(7, (data) => {
+      const path = parseOsc7(data);
+      if (path) this.cwd = path;
+      return true;
+    });
   }
 
   reset(): void {
     this.integrated = false;
+    this.cwd = "";
     this.phase = "unknown";
     this.lastExit = null;
     this.command = "";
@@ -90,5 +99,16 @@ export class CommandTracker {
         break;
       }
     }
+  }
+}
+
+/** The path from an OSC 7 "file://host/path" (percent-escapes decoded). */
+export function parseOsc7(data: string): string {
+  const m = /^file:\/\/[^/]*(\/.*)$/.exec(data);
+  if (!m) return "";
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1]; // a raw path with a stray %
   }
 }

@@ -28,7 +28,37 @@ export interface SessionOptions {
   label?: string;
   /** Typed at the first prompt (drawers and tool floats, RKTTY-45/47). */
   command?: string;
+  /** Folder a local shell starts in (the scratch shell). */
+  cwd?: string;
 }
+
+/**
+ * "Quiet native Mac" colors: a soft charcoal background that matches the
+ * window, gentle ANSI colors, and Apple's system blue for the cursor.
+ */
+const THEME = {
+  background: "#1c1c1e",
+  foreground: "#e5e5e7",
+  cursor: "#0a84ff",
+  cursorAccent: "#1c1c1e",
+  selectionBackground: "#3a4a63",
+  black: "#2c2c2e",
+  red: "#ff6961",
+  green: "#63d17f",
+  yellow: "#f2c55c",
+  blue: "#5aa9ff",
+  magenta: "#c38bef",
+  cyan: "#5fd4d8",
+  white: "#d1d1d6",
+  brightBlack: "#6e6e73",
+  brightRed: "#ff8a84",
+  brightGreen: "#86e29b",
+  brightYellow: "#ffd97a",
+  brightBlue: "#82bfff",
+  brightMagenta: "#d6aaf7",
+  brightCyan: "#86e5e8",
+  brightWhite: "#f5f5f7",
+};
 
 /** With no shell integration there's no prompt marker: type the command once
  * output has been quiet this long. */
@@ -81,13 +111,13 @@ export class Session {
     container.append(this.el);
 
     this.term = new Terminal({
-      fontFamily: 'Menlo, Monaco, "SF Mono", "Courier New", monospace',
+      fontFamily: '"SF Mono", SFMono-Regular, Menlo, Monaco, monospace',
       fontSize: 13,
+      lineHeight: 1.15,
       cursorBlink: true,
       // Search highlights (RKTTY-41) use the decoration API.
       allowProposedApi: true,
-      // Placeholder dark theme; real theming comes later.
-      theme: { background: "#000000", foreground: "#cccccc", cursor: "#cccccc" },
+      theme: THEME,
     });
     // FitAddon computes rows/cols from the element's pixel size.
     this.term.loadAddon(this.fit);
@@ -221,6 +251,7 @@ export class Session {
         : null;
     invoke<number>("pty_spawn", {
       target: sshTarget,
+      cwd: this.opts.cwd ?? null,
       rows: this.term.rows,
       cols: this.term.cols,
       onOutput,

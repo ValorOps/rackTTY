@@ -13,7 +13,8 @@ export type AwakeMode = "off" | "on" | "running";
 
 const ORDER: AwakeMode[] = ["off", "on", "running"];
 const STORE = "racktty.keepAwake";
-const LABEL: Record<AwakeMode, string> = { off: "Awake: off", on: "Awake: on", running: "Awake: running" };
+/** Short label beside the cup icon; off shows the icon alone. */
+const LABEL: Record<AwakeMode, string> = { off: "", on: "Awake", running: "While running" };
 const TIP: Record<AwakeMode, string> = {
   off: "Keep this Mac awake: off. Click to keep it awake while rackTTY is open.",
   on: "Keeping this Mac awake while rackTTY is open. Click for: only while commands run.",
@@ -56,8 +57,8 @@ export class KeepAwake {
   }
 
   private paint(): void {
-    this.btn.textContent = LABEL[this.mode];
-    this.btn.className = `awake-${this.mode}${this.wanted ? " holding" : ""}`;
+    this.btn.querySelector(".awake-label")!.textContent = LABEL[this.mode];
+    this.btn.className = `icon-btn awake-${this.mode}${this.wanted ? " holding" : ""}`;
     this.btn.title = TIP[this.mode];
   }
 

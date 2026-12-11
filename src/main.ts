@@ -9,6 +9,7 @@ import { FindBar } from "./find";
 import { KeepAwake } from "./awake";
 import { Tool, ToolsDialog, loadTools, saveTools, toolForKey } from "./tools";
 import { ImportDialog } from "./importer";
+import { hostLabel } from "./hosts";
 
 type Side = "bottom" | "right";
 const SIDES: Side[] = ["bottom", "right"];
@@ -45,6 +46,8 @@ let current: Workspace | null = null;
 const floats = new Map<string, { tool: Tool; session: Session }>();
 /** The float on screen, if any. */
 let floatShown: Session | null = null;
+/** The scratch shell (⌘J), while open. Closing it throws it away. */
+let scratch: Session | null = null;
 /** The terminal that last had the keyboard: what ⌘F searches. */
 let focused: Session | null = null;
 let tools = loadTools();
@@ -55,6 +58,7 @@ function* allSessions(): Generator<Session> {
     for (const d of Object.values(ws.drawers)) if (d) yield d;
   }
   for (const f of floats.values()) yield f.session;
+  if (scratch) yield scratch;
 }
 
 const events: SessionEvents = {
@@ -76,6 +80,8 @@ const events: SessionEvents = {
     focused = s;
   },
   onExit: (s) => {
+    // `exit` in the scratch shell closes it.
+    if (s === scratch) return hideFloat();
     // `exit` in a drawer closes it.
     for (const ws of workspaces.values()) {
       for (const side of SIDES) if (ws.drawers[side] === s && ws.open[side]) setDrawer(ws, side, false);
@@ -131,7 +137,8 @@ function show(ws: Workspace): void {
     for (const d of Object.values(current.drawers)) d?.hide();
   }
   current = ws;
-  hideFloat(false);
+  // A tool float belongs to the workspace you left; the scratch shell stays.
+  if (floatShown !== scratch) hideFloat(false);
   layoutPanes();
   ws.main.show();
   for (const side of SIDES) {
@@ -141,6 +148,7 @@ function show(ws: Workspace): void {
   sidebar.setActive(ws.key);
   paintLine(mainLine, ws.main.beat.current);
   attention.visited(ws.main);
+  paintTitle();
 }
 
 /** Show the drawer panes the current workspace has open. */
@@ -284,33 +292,71 @@ function toggleTool(tool: Tool): void {
     floats.set(key, f);
   }
   f.tool = tool;
-  showFloat(f.session, tool);
+  showFloat(
+    f.session,
+    tool.name,
+    f.session.target.kind === "host" ? `on ${f.session.target.host.name}` : "on this Mac",
+    tool.key ? `⌘⌥${tool.key}` : "",
+  );
 }
 
-function showFloat(s: Session, tool: Tool): void {
-  if (floatShown && floatShown !== s) floatShown.hide();
+// ---- scratch shell ----
+
+/**
+ * ⌘J: a throwaway local shell in a float, opened in the folder the current
+ * terminal is in. Handy when the main shell is busy (say, running
+ * `npm run tauri dev`) and you need a quick `git pull`. Closing it (⌘J,
+ * ×, a click outside or `exit`) ends the shell.
+ */
+function toggleScratch(): void {
+  if (scratch) return hideFloat();
+  const from = focused?.visible ? focused : current?.main;
+  // Only a local shell's folder means anything on this Mac.
+  const cwd = from && from.target.kind === "local" ? from.commands.cwd : "";
+  scratch = new Session({ kind: "local" }, floatBody, events, {
+    key: "scratch",
+    owner: current?.key ?? "local",
+    label: "Scratch",
+    cwd: cwd || undefined,
+  });
+  showFloat(scratch, "Scratch", cwd ? `in ${tildify(cwd)}` : "in your home folder", "⌘J closes it");
+}
+
+/** /Users/name/x as ~/x, for display. */
+function tildify(path: string): string {
+  return path.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
+}
+
+function showFloat(s: Session, title: string, where: string, keyHint: string): void {
+  if (floatShown && floatShown !== s) hideFloat(false);
   floatShown = s;
-  document.getElementById("float-title")!.textContent = tool.name;
-  document.getElementById("float-where")!.textContent =
-    s.target.kind === "host" ? `on ${s.target.host.name}` : "on this Mac";
-  document.getElementById("float-key")!.textContent = tool.key ? `⌘⌥${tool.key}` : "";
+  document.getElementById("float-title")!.textContent = title;
+  document.getElementById("float-where")!.textContent = where;
+  document.getElementById("float-key")!.textContent = keyHint;
+  floatEl.classList.toggle("scratch", s === scratch);
+  document.getElementById("float-close")!.title = s === scratch ? "Close (ends the shell)" : "Hide (keeps running)";
   floatEl.hidden = false;
   s.show();
   s.start();
   paintLine(floatEl.querySelector(".beat-line")!, s.beat.current);
 }
 
-/** Hide the float; it keeps running for next time. */
+/** Hide the float; a tool keeps running for next time, the scratch shell ends. */
 function hideFloat(refocus = true): void {
   if (!floatShown) return;
   find.forget(floatShown);
   floatShown.hide();
+  if (floatShown === scratch) {
+    scratch.dispose();
+    scratch = null;
+  }
   floatShown = null;
   floatEl.hidden = true;
   if (refocus) current?.main.focus();
 }
 
 document.getElementById("float-close")!.addEventListener("click", () => hideFloat());
+document.getElementById("scratch-btn")!.addEventListener("click", toggleScratch);
 // Clicking outside the card hides it too.
 floatEl.addEventListener("mousedown", (e) => {
   if (e.target === floatEl) hideFloat();
@@ -329,6 +375,8 @@ window.addEventListener(
       if (s) find.open(s);
     } else if (e.code === "KeyB" && !e.altKey && !e.shiftKey) {
       toggleDrawer("bottom");
+    } else if (e.code === "KeyJ" && !e.altKey && !e.shiftKey) {
+      toggleScratch();
     } else if (e.code === "Backslash" && !e.altKey && !e.shiftKey) {
       toggleDrawer("right");
     } else if (e.altKey && /^Digit[1-9]$/.test(e.code)) {
@@ -345,6 +393,32 @@ window.addEventListener(
   true,
 );
 
+// ---- title bar ----
+
+const titleName = document.getElementById("title-name")!;
+const titleDetail = document.getElementById("title-detail")!;
+
+/**
+ * The bar above the terminal: what the visible session is doing (the running
+ * command, or its name) and where (its folder, or the host). Like a Mac
+ * window title, it also drags the window.
+ */
+function paintTitle(): void {
+  const s = current?.main;
+  if (!s) return;
+  const c = s.commands;
+  const name = s.running && c.phase === "running" && c.command ? c.command : s.name;
+  const where =
+    s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
+  if (titleName.textContent !== name) titleName.textContent = name;
+  if (titleDetail.textContent !== where) titleDetail.textContent = where;
+}
+
+// Vibrancy (the frosted sidebar) only exists in the Mac app.
+if ("__TAURI_INTERNALS__" in window && /Mac/.test(navigator.userAgent)) {
+  document.documentElement.classList.add("vibrant");
+}
+
 // ---- the rest of the app ----
 
 const find = new FindBar();
@@ -359,6 +433,7 @@ window.setInterval(() => {
     if (s.running && s.commands.phase === "running") busy = true;
   }
   awake.setBusy(busy);
+  paintTitle();
   for (const ws of workspaces.values()) {
     if (ws.main.target.kind === "host") status.setConnected(ws.key, ws.main.running);
   }

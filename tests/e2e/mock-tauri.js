@@ -29,7 +29,7 @@
   }
   function prompt(s) {
     s.running = false;
-    out(s, `\x1b]133;A\x07${s.host ? s.host : "dillan@studio"} $ `);
+    out(s, `\x1b]7;file://studio${encodeURI(s.cwd)}\x07\x1b]133;A\x07${s.host ? s.host : "dillan@studio"} $ `);
   }
   function finish(s, code) {
     out(s, `\x1b]133;D;${code}\x07`);
@@ -51,6 +51,12 @@
       for (let i = 1; i <= Number(args[0]); i++) t += `line ${i}\r\n`;
       out(s, t);
       finish(s, 0);
+    } else if (prog === "cd") {
+      s.cwd = args[0] ?? "/Users/dillan";
+      finish(s, 0);
+    } else if (prog === "pwd") {
+      out(s, s.cwd + "\r\n");
+      finish(s, 0);
     } else if (prog === "false") {
       finish(s, 1);
     } else if (prog === "sudo") {
@@ -71,9 +77,9 @@
       for (const s of sessions.values()) clearTimeout(s.timer);
       sessions.clear();
     },
-    pty_spawn({ target, onOutput, onExit, command }) {
+    pty_spawn({ target, onOutput, onExit, command, cwd }) {
       const id = nextPty++;
-      const s = { id, target, command, onOutput, onExit, alive: true, line: "", running: false, host: target?.host };
+      const s = { id, target, command, onOutput, onExit, alive: true, line: "", running: false, host: target?.host, cwd: (!target && cwd) || "/Users/dillan" };
       sessions.set(id, s);
       setTimeout(() => {
         if (target) out(s, `Welcome to ${target.host}\r\n`);
