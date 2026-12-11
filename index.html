@@ -36,20 +36,10 @@
         </button>
       </div>
     </nav>
-    <header id="titlebar" data-tauri-drag-region>
-      <span id="title-name" data-tauri-drag-region></span>
-      <span id="title-detail" data-tauri-drag-region></span>
-    </header>
     <main id="workspace">
-      <section id="terminal" class="pane">
-        <div id="heartbeat" class="beat-line" role="status" aria-live="off"></div>
-      </section>
-      <section id="drawer-right" class="pane drawer" hidden>
-        <div class="beat-line"></div>
-      </section>
-      <section id="drawer-bottom" class="pane drawer" hidden>
-        <div class="beat-line"></div>
-      </section>
+      <!-- Tiled panes (split side by side or stacked), see src/panes.ts. -->
+      <div id="tiles"></div>
+      <div id="floating-panes"></div>
       <div id="float" hidden>
         <div class="float-card" role="dialog" aria-labelledby="float-title">
           <header>

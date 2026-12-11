@@ -18,6 +18,8 @@ export interface SidebarOptions {
   onNewLocal?: () => void;
   /** Called after the list is redrawn (its badges are new elements). */
   onRender?: () => void;
+  /** Right-click on an entry. */
+  onContextMenu?: (target: Target, x: number, y: number) => void;
 }
 
 /** A session's heartbeat as shown around its sidebar entry. */
@@ -77,6 +79,27 @@ export class Sidebar {
   /** Add hosts (from the ssh config import). False if saving failed. */
   async addHosts(hosts: Host[]): Promise<boolean> {
     return this.persist([...this.hosts, ...hosts], (err) => alert(`Could not save: ${err}`));
+  }
+
+  /** Entries on screen in some pane (besides the active one). */
+  private shown = new Set<string>();
+
+  setShown(ids: Iterable<string>): void {
+    this.shown = new Set(ids);
+    for (const li of this.list.querySelectorAll<HTMLLIElement>(".host")) {
+      li.classList.toggle("shown", this.shown.has(li.dataset.id!));
+    }
+  }
+
+  /** Open the edit dialog for a host. */
+  editHost(id: string): void {
+    const h = this.hosts.find((x) => x.id === id);
+    if (h) this.openForm(h);
+  }
+
+  /** Whether an entry has an open session (it shows a glow). */
+  isOpen(id: string): boolean {
+    return this.glows.has(id);
   }
 
   setActive(id: string): void {
@@ -140,9 +163,7 @@ export class Sidebar {
 
   private render(): void {
     this.list.replaceChildren();
-    const local = this.entry(LOCAL_ID, "Local shell", "this Mac", "local", () =>
-      this.opts.onSelect({ kind: "local" }),
-    );
+    const local = this.entry(LOCAL_ID, "Local shell", "this Mac", "local", { kind: "local" });
     // + opens another local shell alongside this one.
     const add = document.createElement("button");
     add.className = "host-edit";
@@ -156,15 +177,11 @@ export class Sidebar {
     this.list.append(local);
     for (const l of this.extraLocals) {
       this.list.append(
-        this.entry(l.id, l.name, "this Mac", "local", () =>
-          this.opts.onSelect({ kind: "local", id: l.id, name: l.name }),
-        ),
+        this.entry(l.id, l.name, "this Mac", "local", { kind: "local", id: l.id, name: l.name }),
       );
     }
     for (const h of this.hosts) {
-      const li = this.entry(h.id, h.name, hostLabel(h), "", () =>
-        this.opts.onSelect({ kind: "host", host: h }),
-      );
+      const li = this.entry(h.id, h.name, hostLabel(h), "", { kind: "host", host: h });
       const edit = document.createElement("button");
       edit.className = "host-edit";
       edit.title = "Edit host";
@@ -190,7 +207,7 @@ export class Sidebar {
     name: string,
     addr: string,
     badgeClass: string,
-    onClick: () => void,
+    target: Target,
   ): HTMLLIElement {
     const li = document.createElement("li");
     li.className = "host";
@@ -224,7 +241,13 @@ export class Sidebar {
     li.dataset.addr = addr;
     li.classList.toggle("needs-you", this.needsYou.has(id));
     this.paintGlow(li);
-    li.addEventListener("click", onClick);
+    li.classList.toggle("shown", this.shown.has(id));
+    li.addEventListener("click", () => this.opts.onSelect(target));
+    // Right-click: open in a split or floating pane, close, edit.
+    li.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      this.opts.onContextMenu?.(target, e.clientX, e.clientY);
+    });
     return li;
   }
 

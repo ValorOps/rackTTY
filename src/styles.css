@@ -45,38 +45,6 @@ html.vibrant #sidebar {
   height: 38px;
 }
 
-/* Title bar over the terminal: what's running and where. */
-#titlebar {
-  position: absolute;
-  top: 0;
-  left: var(--sidebar-width);
-  right: 0;
-  height: var(--titlebar-height);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 14px;
-  box-sizing: border-box;
-  background: var(--titlebar);
-  border-bottom: 1px solid var(--border);
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: default;
-  white-space: nowrap;
-  overflow: hidden;
-}
-#title-name {
-  font-size: 12px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#title-detail {
-  font-size: 12px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 /* Sidebar on the left, terminal fills the rest of the window. */
 #sidebar {
@@ -227,51 +195,278 @@ html.vibrant #sidebar {
 }
 
 
-/* The workspace fills the rest: the main pane, plus a right and a bottom
- * drawer when open (RKTTY-45). Each pane holds one element per session
- * (RKTTY-30); only the visible one is shown. */
+/* The workspace fills the rest. It holds the tiled panes, floating panes,
+ * tool floats and the find bar. */
 #workspace {
   position: absolute;
-  inset: var(--titlebar-height) 0 0 var(--sidebar-width);
+  inset: 0 0 0 var(--sidebar-width);
   background: var(--bg);
+}
+#tiles {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+#tiles > *,
+.tile > * {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.split {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.split.row {
+  flex-direction: row;
+}
+.split.column {
+  flex-direction: column;
+}
+.tile {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+/* A 1px line with a wider invisible grab area. */
+.divider {
+  position: relative;
+  flex: none;
+  background: rgb(0 0 0 / 0.55);
+  z-index: 2;
+}
+.split.row > .divider {
+  width: 1px;
+  cursor: col-resize;
+}
+.split.column > .divider {
+  height: 1px;
+  cursor: row-resize;
+}
+.divider::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+}
+body.resizing,
+body.resizing * {
+  user-select: none !important;
+}
+
+/* One pane: a title bar over the workspace's terminal and drawers. */
+.pane-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+.pane-head {
+  position: relative;
+  flex: none;
+  height: var(--titlebar-height);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 14px;
+  background: var(--titlebar);
+  border-bottom: 1px solid var(--border);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.pane-name {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pane-detail {
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pane-head .spacer {
+  flex: 1;
+}
+/* With several panes, the one you're typing in reads brighter. */
+#tiles:not(.single) .pane-view:not(.focused) .pane-name,
+.pane-view.floating:not(.focused) .pane-name {
+  color: var(--muted);
+  font-weight: 500;
+}
+.pane-head .beat-line {
+  top: auto;
+  bottom: -1px;
+  height: 2px;
+}
+.pane-buttons {
+  display: flex;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.pane-head:hover .pane-buttons {
+  opacity: 1;
+}
+.pane-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  cursor: default;
+}
+.pane-btn:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+.pane-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The only tiled pane can't be closed. */
+#tiles.single .pane-btn.close {
+  display: none;
+}
+
+/* Body: main terminal, plus a right and a bottom drawer when open (RKTTY-45). */
+.pane-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template: "main right" 1fr "bottom bottom" 0 / 1fr 0;
 }
-#workspace.with-right {
-  grid-template-columns: 1fr minmax(260px, 38%);
+.pane-body.with-right {
+  grid-template-columns: 1fr minmax(200px, 38%);
 }
-#workspace.with-bottom {
-  grid-template-rows: 1fr minmax(140px, 34%);
+.pane-body.with-bottom {
+  grid-template-rows: 1fr minmax(110px, 34%);
 }
-.pane {
+.pane-main,
+.pane-drawer {
   position: relative;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
-#terminal {
+.pane-main {
   grid-area: main;
 }
-#drawer-right {
+.pane-drawer.right {
   grid-area: right;
   border-left: 1px solid var(--border);
 }
-#drawer-bottom {
+.pane-drawer.bottom {
   grid-area: bottom;
   border-top: 1px solid var(--border);
 }
-.pane[hidden] {
+.pane-drawer[hidden] {
   display: none;
 }
-/* Padding keeps glyphs off the edge. */
-.pane > .term {
+.pane-main > .term,
+.pane-drawer > .term,
+#float-body > .term {
   position: absolute;
   inset: 0;
   padding: 6px 4px 4px 10px;
   box-sizing: border-box;
 }
-.pane > .term[hidden] {
+.term[hidden] {
   display: none;
+}
+
+/* Floating panes sit above the tiles; move by the title bar, resize from
+ * the corner. */
+#floating-panes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.pane-view.floating {
+  position: absolute;
+  pointer-events: auto;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.55);
+}
+.pane-view.floating.focused {
+  box-shadow: 0 22px 60px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+.resize-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  z-index: 4;
+}
+#parking {
+  display: none;
+}
+
+/* Right-click menu, like a macOS context menu. */
+.context-menu {
+  position: fixed;
+  z-index: 50;
+  min-width: 200px;
+  padding: 5px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 8px;
+  background: rgb(40 40 42 / 0.96);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+}
+.menu-item {
+  display: block;
+  width: 100%;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: default;
+}
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible {
+  outline: none;
+  background: var(--accent);
+  color: #fff;
+}
+.menu-item:disabled {
+  color: var(--unknown);
+}
+.menu-sep {
+  height: 1px;
+  margin: 5px 8px;
+  background: rgb(255 255 255 / 0.1);
+}
+
+/* A sidebar entry on screen in another pane. */
+.host.shown:not(.active) {
+  background: rgb(255 255 255 / 0.04);
 }
 
 /* Small icon buttons: in the Hosts header (import, add) and the footer
@@ -388,13 +583,16 @@ html.vibrant #sidebar {
   position: relative;
 }
 #float-body {
+  position: relative;
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* Find in scrollback (RKTTY-41). */
 #find-bar {
   position: absolute;
-  top: 8px;
+  top: calc(var(--titlebar-height) + 8px);
   right: 16px;
   z-index: 6;
   display: flex;

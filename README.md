@@ -98,6 +98,15 @@ zsh then starts with your normal startup files only, and the line falls back to 
 
 rackTTY aims for a quiet, native Mac look: a frosted sidebar (macOS vibrancy), a title bar over the terminal showing what's running and where, soft charcoal colors and Apple's system colors. The heartbeat line and the host glow are meant to be the only bright color on screen. The frosted sidebar needs the window to be transparent, which Tauri enables through `macOSPrivateApi`. That's fine for a direct download but not allowed in the Mac App Store.
 
+## Panes
+
+Right-click any entry in the sidebar to open it in a **split right**, a **split down** or a **floating pane**. Each pane shows a whole session: its own title bar (what's running and where), its own heartbeat line along the bottom of that bar, and its own ⌘B/⌘\\ drawers. Clicking a sidebar entry opens it in the pane you last clicked or typed in, or jumps to it if it's already on screen.
+
+- ⌘D opens a new local shell in a split to the right; ⌘⇧D opens one below.
+- Drag a divider to resize a split.
+- Move a floating pane by its title bar and resize it from its bottom-right corner.
+- Hover a title bar for buttons to split, float or dock, and close the pane. Closing a pane leaves its session running in the background; **End Session** in the right-click menu (or the sidebar's ×) ends it.
+
 ## Find, drawers and tools
 
 | Keys | What it does |
@@ -127,7 +136,9 @@ node tests/e2e/run.cjs       # UI checks in Chromium against a fake backend (nee
 
 ```
 index.html, src/     frontend (TypeScript, Vite)
-  main.ts            workspaces: sessions, drawers, tool floats, hotkeys
+  main.ts            workspaces in panes, drawers, tool floats, hotkeys
+  panes.ts           pane view, split tree, floating panes
+  menu.ts            right-click menu
   find.ts            find in scrollback
   awake.ts           Keep Awake control
   tools.ts           tool floats: list and dialog
