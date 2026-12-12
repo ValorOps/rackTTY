@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vormux: a terminal that shows which host is stuck</title>
+<meta name="description" content="Vormux is a host-first terminal for sysadmins and MSP techs on macOS and Windows. A live heartbeat on every session shows which host is busy, quiet or stuck.">
+<meta name="theme-color" content="#0b0909">
+<meta property="og:title" content="Vormux: every session has a pulse">
+<meta property="og:description" content="A host-first terminal for sysadmins and MSP techs. See which host is busy, quiet or stuck without switching to it.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://vormux.app/">
+<meta property="og:image" content="https://vormux.app/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css?v=1">
+<script src="/js/site.js?v=1" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="/" aria-label="Vormux home">
+      <img src="/assets/icon-256.png" width="28" height="28" alt="">
+      <span>Vormux</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="#heartbeat">Heartbeat</a>
+      <a href="#rack">Rack view</a>
+      <a href="#tools">Tools</a>
+      <a href="https://github.com/ValorOps/Vormux">GitHub</a>
+    </nav>
+    <span class="pulse-read mono" id="pulse-read" aria-hidden="true">page: idle</span>
+    <a class="btn btn-red btn-sm" href="#download">Download</a>
+  </div>
+  <div class="pulse" id="pulse" role="img" aria-label="This page's heartbeat"></div>
+</header>
+
+<main id="main">
+
+<section class="hero">
+  <div class="glow" aria-hidden="true"></div>
+  <div class="wrap hero-copy" data-in>
+    <p class="tag mono"><span class="dot"></span>macOS &amp; Windows · early access · v0.1.0</p>
+    <h1>Every session<br>has a pulse.</h1>
+    <p class="lede">A host-first terminal for sysadmins and MSP techs. See which host is busy, quiet or stuck without switching to it.</p>
+    <div class="ctas">
+      <a class="btn btn-red" href="#download">Download</a>
+      <a class="btn btn-ghost" href="https://github.com/ValorOps/Vormux">View the source</a>
+    </div>
+    <p class="fine mono">Free and open source (MIT) · nothing installed on your hosts</p>
+  </div>
+  <figure class="window hero-shot" data-in>
+    <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i><span>Vormux</span></div>
+    <img src="/assets/shots/hero-2880.webp" srcset="/assets/shots/hero-1440.webp 1440w, /assets/shots/hero-2880.webp 2880w" sizes="(min-width: 1280px) 1180px, 94vw" width="2880" height="1760" fetchpriority="high"
+      alt="Vormux with five saved hosts in the sidebar. web-01 and backup-nas glow green while output flows, pve-02 is amber after going quiet, and db-01 glows red: its apt-get upgrade has printed nothing for over 30 seconds.">
+    <figcaption>Real app, sample hosts. db-01 has been quiet for 30 seconds, so its box is red.</figcaption>
+  </figure>
+</section>
+
+<section class="heartbeat" id="heartbeat">
+  <div class="wrap hb-grid">
+    <div class="hb-copy" data-in>
+      <h2>The job that hangs is never the one you're watching.</h2>
+      <p>Vormux keeps every session running in the background and watches its output. Each host in the sidebar wears the result as a light around its box, so a stuck upgrade on one machine shows up while you're typing on another.</p>
+      <ul class="states" id="states">
+        <li data-s="idle"><span class="sw sw-idle"></span><b>Grey</b> at the prompt, nothing running</li>
+        <li data-s="active"><span class="sw sw-active"></span><b>Green, moving</b> output is arriving</li>
+        <li data-s="quiet"><span class="sw sw-quiet"></span><b>Amber</b> no output for 5 seconds</li>
+        <li data-s="stuck"><span class="sw sw-stuck"></span><b>Red</b> no output for 30 seconds, maybe stuck</li>
+        <li data-s="password"><span class="sw sw-password"></span><b>Violet</b> a password prompt is waiting</li>
+      </ul>
+      <p class="you" id="you">This page has one too. The line under the menu bar is your session: scrolling is output. Stop for a while and watch it.</p>
+    </div>
+
+    <div class="demo" data-in>
+      <div class="demo-head">
+        <span class="mono">Remote Hosts</span>
+        <span class="demo-label mono">Live demo · sample hosts</span>
+      </div>
+      <ul class="demo-hosts" id="demo-hosts">
+        <li><button class="dh" data-name="web-01" data-addr="root@192.0.2.30" data-cmd="tail -f access.log" data-mode="stream" data-age="0"></button></li>
+        <li><button class="dh" data-name="db-01" data-addr="admin@198.51.100.21" data-cmd="apt-get upgrade -y" data-mode="hang" data-age="24"></button></li>
+        <li><button class="dh" data-name="pve-02" data-addr="root@203.0.113.12" data-cmd="qm migrate 104 pve-01" data-mode="hang" data-age="3"></button></li>
+        <li><button class="dh" data-name="backup-nas" data-addr="admin@198.51.100.40" data-cmd="sudo zfs send" data-mode="password" data-age="0"></button></li>
+        <li><button class="dh" data-name="edge-fw" data-addr="admin@203.0.113.1" data-cmd="" data-mode="idle" data-age="0"></button></li>
+      </ul>
+      <p class="demo-hint">Click a host to press Return in its session. It prints, then goes quiet, and the light ages the way the app's does: amber at 5 seconds, red at 30.</p>
+    </div>
+  </div>
+</section>
+
+<section class="rack" id="rack" data-act>
+  <div class="rack-stage">
+    <div class="wrap rack-copy">
+      <h2 data-cue="0 0.7 0">Every session on one board.</h2>
+      <p data-cue="0 0.7 0">Rack view (<kbd>⇧⌘R</kbd>) lays every open session out as a live tile you can type in. Pan, zoom, drag tiles where you want them. The red one is easy to find.</p>
+    </div>
+    <figure class="window rack-shot">
+      <img src="/assets/shots/rack-2880.webp" srcset="/assets/shots/rack-1440.webp 1440w, /assets/shots/rack-2880.webp 2880w" sizes="(min-width: 1280px) 1180px, 94vw" width="2880" height="1760" loading="lazy"
+        alt="Rack view: five terminal tiles on a dotted board. The apt-get upgrade on db-01 glows red, the VM migration on pve-02 glows amber, and the nginx log and rsync tiles glow green.">
+    </figure>
+  </div>
+</section>
+
+<section class="tools" id="tools">
+  <div class="wrap">
+    <h2 class="tools-title" data-in>The rest of the toolbox.</h2>
+
+    <div class="feature" data-in>
+      <figure class="window"><img src="/assets/shots/palette-2160.webp" srcset="/assets/shots/palette-1080.webp 1080w, /assets/shots/palette-2160.webp 2160w" sizes="(min-width: 1100px) 640px, 94vw" width="2160" height="1050" loading="lazy" alt="The command palette over a terminal: typing ba finds the host backup-nas and two actions."></figure>
+      <div class="feature-copy">
+        <h3>Jump anywhere with <kbd>⌘K</kbd></h3>
+        <p>Type a few letters to reach a host, a workspace, a theme or any action. Notes are searched too, so "UPS" finds the box with the note about the UPS.</p>
+      </div>
+    </div>
+
+    <div class="feature flip" data-in>
+      <figure class="window"><img src="/assets/shots/notes-1700.webp" srcset="/assets/shots/notes-850.webp 850w, /assets/shots/notes-1700.webp 1700w" sizes="(min-width: 1100px) 640px, 94vw" width="1700" height="1250" loading="lazy" alt="A yellow sticky note on the host edge-fw reads: Change window Sat 06:00, call the NOC before touching rules, console cable is in rack B, shelf 2."></figure>
+      <div class="feature-copy">
+        <h3>Sticky notes on hosts</h3>
+        <p>Pin the thing you'd otherwise forget to the machine it's about. The first line shows under the host and in its title bar. Eight colors, kept on your computer only.</p>
+      </div>
+    </div>
+
+    <dl class="toolbox" data-in>
+      <div><dt>Splits, floats and drawers</dt><dd>Split right or down, float a pane, and give each host its own bottom and right drawers, say <code>journalctl -f</code> and <code>htop</code>.</dd></div>
+      <div><dt>Sessions that outlive the app</dt><dd>With tmux on your Mac, shells and SSH connections keep running after you quit and come back when you reopen. Scrollback survives a reboot.</dd></div>
+      <div><dt>Your ssh config, as is</dt><dd>Import hosts from <code>~/.ssh/config</code>. Aliases, ProxyJump, keys and the agent work exactly like they do in Terminal.</dd></div>
+      <div><dt>Live reachability</dt><dd>Every five seconds each host's SSH port is checked for a real sshd greeting, before any login.</dd></div>
+      <div><dt>Find in scrollback</dt><dd><kbd>⌘F</kbd> counts matches and steps through them.</dd></div>
+      <div><dt>Keep awake</dt><dd>Keep the computer awake while Vormux is open, or only while a command is running, so a long rsync isn't cut off by sleep.</dd></div>
+    </dl>
+
+    <div class="themes" data-in>
+      <div class="themes-copy">
+        <h3>21 themes, light and dark</h3>
+        <p>Vormux Charcoal, Dracula, Nord, Catppuccin, Tokyo Night, Gruvbox, Solarized, One Dark, Rosé Pine and five of its own. It follows the system's light and dark mode and imports iTerm2 and Ghostty themes.</p>
+      </div>
+      <figure class="window"><img src="/assets/shots/settings-1720.webp" srcset="/assets/shots/settings-860.webp 860w, /assets/shots/settings-1720.webp 1720w" sizes="(min-width: 1100px) 560px, 94vw" width="1720" height="1200" loading="lazy" alt="The Settings window showing a grid of 21 theme swatches."></figure>
+    </div>
+  </div>
+</section>
+
+<section class="trust">
+  <div class="wrap">
+    <p class="statement" data-in><strong>Nothing is installed on the hosts you connect to.</strong> Vormux runs your system's own ssh with your own config. To track commands it hands the remote shell a small script in a temporary folder, and the shell deletes it as soon as it has read it.</p>
+    <ul class="facts" data-in>
+      <li><span class="mono">passwords</span>none stored, prompts appear in the terminal</li>
+      <li><span class="mono">keys</span>stay in your agent and ~/.ssh</li>
+      <li><span class="mono">telemetry</span>none, and no account</li>
+      <li><span class="mono">your data</span>hosts, notes and layout stay on your computer</li>
+    </ul>
+  </div>
+</section>
+
+<section class="download" id="download">
+  <div class="wrap">
+    <img class="dl-icon" src="/assets/icon-256.png" width="96" height="96" alt="The Vormux icon: a red vortex inside a glowing red border on black" loading="lazy">
+    <h2>Download Vormux</h2>
+    <p class="dl-status">Version 0.1.0, early development. Builds aren't code-signed yet, so your system will ask before opening them the first time.</p>
+
+    <div class="dl-grid">
+      <div class="dl">
+        <h3>macOS</h3>
+        <p>No packaged download yet. Building takes a few minutes with Xcode Command Line Tools, Rust and Node.js installed.</p>
+        <div class="code">
+          <pre id="mac-cmd"><code>git clone https://github.com/ValorOps/Vormux.git
+cd Vormux
+npm install
+npm run tauri build</code></pre>
+          <button class="copy" type="button" data-copy="mac-cmd">Copy</button>
+        </div>
+        <p class="small">The app lands in <code>src-tauri/target/release/bundle/</code>. Optional: <code>brew install tmux</code> to keep sessions running after you quit. <a href="https://github.com/ValorOps/Vormux#build-and-run">Full build steps</a></p>
+      </div>
+      <div class="dl">
+        <h3>Windows 10 and 11</h3>
+        <p>Every build of the main branch produces an <code>.exe</code> installer (no admin needed) and an <code>.msi</code>.</p>
+        <a class="btn btn-red" href="https://github.com/ValorOps/Vormux/actions/workflows/windows.yml">Get the installers</a>
+        <p class="small">Open the latest successful run and download <b>Vormux-Windows-installers</b> under Artifacts (GitHub asks you to sign in). SmartScreen will warn because the installer isn't signed: choose <b>More info</b>, then <b>Run anyway</b>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-inner">
+    <span>Vormux · MIT licensed · made by <a href="https://github.com/ValorOps">ValorOps</a></span>
+    <span><a href="https://github.com/ValorOps/Vormux">Source</a> · <a href="https://github.com/ValorOps/Vormux/issues">Report a problem</a></span>
+  </div>
+</footer>
+</body>
+</html>
