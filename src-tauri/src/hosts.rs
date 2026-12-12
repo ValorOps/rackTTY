@@ -1,6 +1,6 @@
 //! Saved hosts, stored as JSON in the app data folder.
 //!
-//! On macOS that is `~/Library/Application Support/com.valorops.racktty/hosts.json`
+//! On macOS that is `~/Library/Application Support/com.valorops.vormux/hosts.json`
 //! (the folder name comes from `identifier` in tauri.conf.json).
 //! The frontend owns the list: it loads it once, edits it, and saves the
 //! whole list back. With a few dozen hosts that is simpler than per-host

@@ -2,7 +2,7 @@
 // B", "don't reboot before 6 PM"). Kept on this Mac only, in localStorage,
 // by sidebar id.
 
-const KEY = "racktty.notes";
+const KEY = "vormux.notes";
 const MAX = 2000;
 
 function load(): Record<string, string> {
@@ -31,7 +31,7 @@ export const NOTE_COLORS: [string, string][] = [
   ["Green", "#5fcf80"],
   ["Gray", "#a0a0a8"],
 ];
-const COLOR_KEY = "racktty.noteColors";
+const COLOR_KEY = "vormux.noteColors";
 const HEX = /^#[0-9a-f]{6}$/;
 
 function loadColors(): Record<string, string> {

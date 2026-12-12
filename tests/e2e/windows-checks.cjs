@@ -47,7 +47,7 @@ module.exports = {
     await s.waitForFunction(() => document.querySelectorAll(".settings-row select option[value=pwsh]").length === 1);
     assert.deepEqual(await pick.locator("option").evaluateAll((os) => os.map((o) => o.value)), ["auto", "pwsh", "powershell", "cmd"]);
     await pick.selectOption("cmd");
-    await page.waitForFunction(() => JSON.parse(localStorage.getItem("racktty.settings") ?? "{}").windowsShell === "cmd");
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("vormux.settings") ?? "{}").windowsShell === "cmd");
     assert.equal(await s.locator(".settings-row", { hasText: "Use Option as Meta" }).count(), 0);
     // New local shells ask for the chosen shell.
     await page.locator("#new-local").click();

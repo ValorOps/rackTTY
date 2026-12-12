@@ -275,7 +275,7 @@ mod tests {
 
     #[test]
     fn follows_includes_with_globs() {
-        let dir = std::env::temp_dir().join(format!("racktty-sshcfg-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vormux-sshcfg-{}", std::process::id()));
         let ssh = dir.join(".ssh");
         fs::create_dir_all(ssh.join("config.d")).unwrap();
         fs::write(

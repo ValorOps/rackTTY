@@ -181,7 +181,7 @@ Right-click a host or workspace and choose **Add Note…** to pin a sticky note 
 
 **Layout.** When you quit and reopen Vormux, your panes come back: splits and their sizes, floating panes and their positions, open drawers, and workspaces running in the background. The scratch shell and tool floats aren't brought back.
 
-**Running sessions.** With tmux on this Mac (`brew install tmux`, version 3.2 or newer), workspaces and host sessions keep running after you quit Vormux and are picked up, with what they were doing, when you open it again. Vormux runs them in its own private tmux server with no status bar and no key bindings, so nothing looks or behaves like tmux, and nothing is installed on remote hosts. Without tmux, shells start fresh in their saved folder and hosts reconnect. Running programs can't outlive a restart of the Mac; after one, each pane shows its earlier scrollback above a "restored" line and a fresh shell below. To make that possible the last 2,000 lines of each kept pane are saved in a file only you can read, under `~/Library/Application Support/com.valorops.racktty/scrollback/`, and deleted when you close the pane. Turn it off, or end everything that's still running, in Settings under Workspaces.
+**Running sessions.** With tmux on this Mac (`brew install tmux`, version 3.2 or newer), workspaces and host sessions keep running after you quit Vormux and are picked up, with what they were doing, when you open it again. Vormux runs them in its own private tmux server with no status bar and no key bindings, so nothing looks or behaves like tmux, and nothing is installed on remote hosts. Without tmux, shells start fresh in their saved folder and hosts reconnect. Running programs can't outlive a restart of the Mac; after one, each pane shows its earlier scrollback above a "restored" line and a fresh shell below. To make that possible the last 2,000 lines of each kept pane are saved in a file only you can read, under `~/Library/Application Support/com.valorops.vormux/scrollback/`, and deleted when you close the pane. Turn it off, or end everything that's still running, in Settings under Workspaces.
 
 ## Finder and Get Info
 
@@ -223,14 +223,16 @@ These are the defaults. All but the tool keys can be changed in Settings under S
 
 ## Where your data lives
 
-Everything stays on your Mac, in folders named after the app's identifier, `com.valorops.racktty`. Vormux stores no passwords or keys and has no telemetry or accounts.
+Everything stays on your Mac, in folders named after the app's identifier, `com.valorops.vormux`. Vormux stores no passwords or keys and has no telemetry or accounts.
 
 | What | Where |
 | --- | --- |
-| Saved hosts | `~/Library/Application Support/com.valorops.racktty/hosts.json` (plain JSON; back it up or copy it to another Mac) |
-| Saved scrollback of kept panes | `~/Library/Application Support/com.valorops.racktty/scrollback/`, readable only by you, deleted when a pane is closed |
+| Saved hosts | `~/Library/Application Support/com.valorops.vormux/hosts.json` (plain JSON; back it up or copy it to another Mac) |
+| Saved scrollback of kept panes | `~/Library/Application Support/com.valorops.vormux/scrollback/`, readable only by you, deleted when a pane is closed |
 | Settings, layout, workspaces, notes, rack layout | The app's own web storage, under the same identifier |
-| Kept sessions | A private tmux server on this Mac (`tmux -L racktty`) |
+| Kept sessions | A private tmux server on this Mac (`tmux -L vormux`) |
+
+Builds up to 0.1.0 used the identifier `com.valorops.racktty`. The first time a newer build starts, it copies those folders to the new name, so hosts, settings, layout, notes and the rack layout carry over; the old folders are left in place and can be deleted once you're happy.
 
 On remote hosts, the only thing Vormux writes is a small shell-integration file in a temporary folder, which the shell deletes as soon as it has read it (see [The heartbeat](#the-heartbeat)).
 

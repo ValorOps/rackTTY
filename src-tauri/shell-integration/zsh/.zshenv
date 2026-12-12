@@ -18,41 +18,41 @@
 #   ESC ] 133 ; D ; n BEL   the command finished with exit status n
 #
 # Over SSH (RKTTY-32) Vormux puts this file in a temporary folder on the
-# remote host for the length of the login only: RACKTTY_RM names that folder,
+# remote host for the length of the login only: VORMUX_RM names that folder,
 # and it is deleted as soon as zsh has read this file.
 #
 # Builtins are called as `builtin x` so a user alias or function named
 # printf, source, etc. can't change what this file does.
 
-if [[ -n "${RACKTTY_ZSH_ZDOTDIR+X}" ]]; then
-  builtin export ZDOTDIR="$RACKTTY_ZSH_ZDOTDIR"
-  builtin unset RACKTTY_ZSH_ZDOTDIR
+if [[ -n "${VORMUX_ZSH_ZDOTDIR+X}" ]]; then
+  builtin export ZDOTDIR="$VORMUX_ZSH_ZDOTDIR"
+  builtin unset VORMUX_ZSH_ZDOTDIR
 else
   builtin unset ZDOTDIR
 fi
 
-if [[ -n "${RACKTTY_RM-}" ]]; then
-  command rm -rf -- "$RACKTTY_RM"
-  builtin unset RACKTTY_RM
+if [[ -n "${VORMUX_RM-}" ]]; then
+  command rm -rf -- "$VORMUX_RM"
+  builtin unset VORMUX_RM
 fi
 
 {
-  builtin typeset _racktty_file="${ZDOTDIR-$HOME}/.zshenv"
-  [[ ! -r "$_racktty_file" ]] || builtin source -- "$_racktty_file"
+  builtin typeset _vormux_file="${ZDOTDIR-$HOME}/.zshenv"
+  [[ ! -r "$_vormux_file" ]] || builtin source -- "$_vormux_file"
 } always {
-  builtin unset _racktty_file
+  builtin unset _vormux_file
 
   # Only interactive shells get hooks; scripts run by this zsh stay untouched.
   if [[ -o interactive ]]; then
-    builtin typeset -gi _racktty_running=0
+    builtin typeset -gi _vormux_running=0
 
     # Runs before every prompt. Added now, before your .zshrc, so it is the
     # first precmd hook and `$?` is still the command's exit status.
-    _racktty_precmd() {
+    _vormux_precmd() {
       builtin local ret=$?
-      if (( _racktty_running )); then
+      if (( _vormux_running )); then
         builtin printf '\e]133;D;%s\a' "$ret"
-        _racktty_running=0
+        _vormux_running=0
       fi
       # OSC 7: the current folder, so a scratch shell can open there.
       builtin printf '\e]7;file://%s%s\a' "${HOST}" "${PWD}"
@@ -62,13 +62,13 @@ fi
     # Runs after you press Enter, just before the command line executes.
     # $1 is the command line; control characters are blanked so it can't
     # end the escape sequence early.
-    _racktty_preexec() {
-      _racktty_running=1
+    _vormux_preexec() {
+      _vormux_running=1
       builtin printf '\e]133;C;cmdline=%s\a' "${1//[[:cntrl:]]/ }"
     }
 
     builtin autoload -Uz add-zsh-hook
-    add-zsh-hook precmd _racktty_precmd
-    add-zsh-hook preexec _racktty_preexec
+    add-zsh-hook precmd _vormux_precmd
+    add-zsh-hook preexec _vormux_preexec
   fi
 }

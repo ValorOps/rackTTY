@@ -1,5 +1,6 @@
 mod hosts;
 mod keep_awake;
+mod migrate;
 mod platform;
 mod probe;
 mod scrollback;
@@ -269,6 +270,8 @@ fn open_issue_page() -> Result<(), String> {
 // a library crate is the Tauri 2 convention so mobile targets can reuse it.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Bring saved data over from the old identifier before any window opens.
+    migrate::run();
     tauri::Builder::default()
         // Notifications for sessions that need you (RKTTY-33).
         .plugin(tauri_plugin_notification::init())
@@ -350,9 +353,9 @@ mod tests {
         let tmp = std::env::temp_dir();
         assert!(checked_folder(tmp.to_str().unwrap()).is_ok());
         assert!(checked_folder("relative/path").is_err());
-        assert!(checked_folder("/no/such/folder/racktty-test").is_err());
+        assert!(checked_folder("/no/such/folder/vormux-test").is_err());
         // A file is not a folder.
-        let file = std::env::temp_dir().join("racktty-checked-folder-test");
+        let file = std::env::temp_dir().join("vormux-checked-folder-test");
         std::fs::write(&file, b"x").unwrap();
         assert!(checked_folder(file.to_str().unwrap()).is_err());
         let _ = std::fs::remove_file(file);

@@ -272,7 +272,7 @@
     open_settings({ section }) {
       // The app opens a native window; here a popup stands in (and is reused).
       if (log.settingsWindow && !log.settingsWindow.closed) return log.settingsWindow.focus();
-      log.settingsWindow = window.open(`/settings.html${section ? `#${section}` : ""}`, "racktty-settings", "popup,width=780,height=560");
+      log.settingsWindow = window.open(`/settings.html${section ? `#${section}` : ""}`, "vormux-settings", "popup,width=780,height=560");
     },
     "plugin:window|set_focus"() {
       log.focused = (log.focused ?? 0) + 1;

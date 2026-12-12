@@ -1,3 +1,4 @@
+import "./migrate";
 import { invoke } from "@tauri-apps/api/core";
 import "@xterm/xterm/css/xterm.css";
 import { Sidebar, Target, tildify } from "./sidebar";
@@ -601,7 +602,7 @@ floatEl.addEventListener("mousedown", (e) => {
 
 // ---- sidebar collapse ----
 
-const SIDEBAR_KEY = "racktty.sidebarCollapsed";
+const SIDEBAR_KEY = "vormux.sidebarCollapsed";
 const sidebarToggle = document.getElementById("sidebar-toggle")!;
 
 function setSidebarCollapsed(on: boolean): void {
@@ -890,7 +891,7 @@ interface SavedState {
   drawers: Record<string, Partial<Record<Side, boolean>>>;
 }
 
-const STATE_KEY = "racktty.state";
+const STATE_KEY = "vormux.state";
 let lastSaved = "";
 /** The pane layout as last saved; the rack view keeps it while the panes are empty. */
 let lastState: SavedState | null = null;
@@ -1090,7 +1091,7 @@ const hostsLoaded = sidebar.load();
 function openSettings(section?: string): void {
   invoke("open_settings", { section: section ?? null }).catch(() => {
     // Without the app (a plain browser), a popup window stands in.
-    window.open(`/settings.html${section ? `#${section}` : ""}`, "racktty-settings", "popup,width=780,height=560");
+    window.open(`/settings.html${section ? `#${section}` : ""}`, "vormux-settings", "popup,width=780,height=560");
   });
   if (section) send({ type: "section", section });
 }

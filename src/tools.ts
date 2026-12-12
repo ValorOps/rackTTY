@@ -17,7 +17,7 @@ export interface Tool {
   key: number;
 }
 
-const STORE = "racktty.tools";
+const STORE = "vormux.tools";
 
 /** A starting set, until the user saves their own. */
 const DEFAULTS: Tool[] = [

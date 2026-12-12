@@ -3,7 +3,7 @@
   "productName": "Vormux",
   "mainBinaryName": "vormux",
   "version": "0.1.0",
-  "identifier": "com.valorops.racktty",
+  "identifier": "com.valorops.vormux",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",

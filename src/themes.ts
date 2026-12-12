@@ -124,7 +124,7 @@ export const BUILT_IN: Theme[] = [
 
 // ---- imported themes ----
 
-const IMPORTED_KEY = "racktty.importedThemes";
+const IMPORTED_KEY = "vormux.importedThemes";
 
 export function importedThemes(): Theme[] {
   try {

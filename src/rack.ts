@@ -12,7 +12,7 @@ interface Saved {
   tiles: Record<string, Rect>;
 }
 
-const KEY = "racktty.rack";
+const KEY = "vormux.rack";
 
 function loadSaved(): Saved {
   const empty: Saved = { open: false, view: null, tiles: {} };
