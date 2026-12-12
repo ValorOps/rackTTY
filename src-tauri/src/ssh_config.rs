@@ -27,7 +27,7 @@ const MAX_DEPTH: usize = 16;
 
 /// Every alias in `~/.ssh/config` (and what it includes), in file order.
 pub fn load() -> Vec<SshConfigHost> {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    let Some(home) = crate::platform::home_dir() else {
         return Vec::new();
     };
     let ssh_dir = home.join(".ssh");

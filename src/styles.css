@@ -21,7 +21,7 @@
   /* The frosted sidebar's tint and opacity (Settings > Appearance). */
   --sidebar-rgb: 30 30 32;
   --sidebar-alpha: 0.35;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", "Segoe UI Variable Text", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   font-size: 13px;
   color: var(--text);
@@ -1051,6 +1051,15 @@ body.sidebar-collapsed #workspace {
 /* The top-left pane's title clears the window buttons and the toggle. */
 body.sidebar-collapsed .pane-view.top-left:not(.floating) .pane-head {
   padding-left: 112px;
+}
+/* Windows (RKTTY-10): the native title bar holds the window buttons, so the
+ * toggle sits at the very left and titles only clear the toggle. */
+html.win #sidebar-toggle {
+  left: 8px;
+}
+html.win body.sidebar-collapsed .pane-view.top-left:not(.floating) .pane-head,
+html.win body.sidebar-collapsed .rack-top {
+  padding-left: 44px;
 }
 
 /* ---- settings (gear, ⌘,) ---- */

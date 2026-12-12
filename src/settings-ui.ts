@@ -7,7 +7,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { ACCENTS, FONTS, Settings, activeTheme, setSetting, settings, settingsRefresh, shareSettings } from "./settings";
-import { ACTIONS, comboFor, comboLabel, comboOf, comboProblem } from "./shortcuts";
+import { ACTIONS, comboFor, comboLabel, comboOf, comboProblem, toolKeyLabel } from "./shortcuts";
+import { DEFAULT_FONT, OS_NAME, isMac, isWindows } from "./platform";
 import { BUILT_IN, Theme, allThemes, importedThemes, parseThemeFile, saveImported } from "./themes";
 
 type Section = { id: string; title: string; build: (body: HTMLElement) => void };
@@ -90,7 +91,7 @@ export class SettingsPanel {
     const g = group(b, "Theme");
     g.append(
       row(
-        "Follow macOS light and dark",
+        `Follow ${OS_NAME} light and dark`,
         "Switch between a light and a dark theme with the system",
         toggle(follow, (on) => {
           setSetting("theme", on ? "system" : activeTheme().id);
@@ -214,7 +215,7 @@ export class SettingsPanel {
   private terminal(b: HTMLElement): void {
     const f = group(b, "Font");
     f.append(
-      row("Font", "Fonts that aren't installed fall back to SF Mono", select(FONTS.map((x) => [x, x]), settings.fontFamily, (v) => setSetting("fontFamily", v))),
+      row("Font", `Fonts that aren't installed fall back to ${DEFAULT_FONT}`, select(FONTS.map((x) => [x, x]), settings.fontFamily, (v) => setSetting("fontFamily", v))),
       row("Size", "", number(settings.fontSize, 9, 28, 1, (v) => setSetting("fontSize", v), "pt")),
       row("Line height", "", number(settings.lineHeight, 1, 2, 0.05, (v) => setSetting("lineHeight", v))),
     );
@@ -235,11 +236,34 @@ export class SettingsPanel {
       ),
       row("Blink", "", toggle(settings.cursorBlink, (v) => setSetting("cursorBlink", v))),
     );
+    if (isWindows) this.shellPicker(b);
     const k = group(b, "Behavior");
     k.append(
       row("Scrollback", "Lines kept per terminal", number(settings.scrollback, 1000, 200000, 1000, (v) => setSetting("scrollback", v), "lines")),
-      row("Copy on select", "Selecting text copies it", toggle(settings.copyOnSelect, (v) => setSetting("copyOnSelect", v))),
-      row("Use Option as Meta", "For Emacs and shell word movement; turns off typing special characters with Option", toggle(settings.optionAsMeta, (v) => setSetting("optionAsMeta", v))),
+      row(
+        "Copy on select",
+        isWindows ? "Selecting text copies it. Ctrl+C copies a selection; Ctrl+V and Ctrl+Shift+V paste" : "Selecting text copies it",
+        toggle(settings.copyOnSelect, (v) => setSetting("copyOnSelect", v)),
+      ),
+    );
+    // Alt is always Meta on Windows; only the Mac's Option key types characters.
+    if (isMac) {
+      k.append(row("Use Option as Meta", "For Emacs and shell word movement; turns off typing special characters with Option", toggle(settings.optionAsMeta, (v) => setSetting("optionAsMeta", v))));
+    }
+  }
+
+  /** Windows: which shell new local sessions start (RKTTY-10). */
+  private shellPicker(b: HTMLElement): void {
+    const g = group(b, "Shell");
+    const pick = select([["auto", "PowerShell 7 if installed, else Windows PowerShell"]], settings.windowsShell, (v) => setSetting("windowsShell", v)) as HTMLSelectElement;
+    g.append(row("Local shell", "For new local sessions. Open ones keep their shell.", pick));
+    invoke<{ id: string; name: string; path: string }[]>("local_shells").then(
+      (shells) => {
+        for (const sh of shells) pick.append(new Option(sh.name, sh.id, false, sh.id === settings.windowsShell));
+        // A saved choice that isn't installed any more shows as Automatic.
+        if (![...pick.options].some((o) => o.value === settings.windowsShell)) pick.value = "auto";
+      },
+      () => {},
     );
   }
 
@@ -281,7 +305,7 @@ export class SettingsPanel {
       row("Reopen where you left off", "Panes, floats, drawers and folders come back when Vormux starts", toggle(settings.reopenLast, (v) => setSetting("reopenLast", v))),
       row(
         "New shells start in",
-        "For + and ⌘D",
+        `For + and ${comboLabel(comboFor("split-right")) || "splits"}`,
         select(
           [
             ["home", "Your home folder"],
@@ -313,7 +337,9 @@ export class SettingsPanel {
     invoke<{ available: boolean; version: string; sessions: number }>("kept_sessions_status").then(
       (t) => {
         if (!t.available) {
-          state.textContent = t.version
+          state.textContent = isWindows
+            ? "Not available on Windows yet: it needs tmux, which Windows doesn't have. Shells and SSH connections restart when Vormux reopens, with their scrollback shown again. Keeping them running through WSL may come later."
+            : t.version
             ? `Needs tmux 3.2 or newer (found ${t.version}). Update it with: brew upgrade tmux`
             : "Needs tmux on this Mac. Install it with: brew install tmux. Until then shells restart when Vormux reopens.";
           return;
@@ -376,7 +402,7 @@ export class SettingsPanel {
       g.append(r);
     }
     const fixed = document.createElement("kbd");
-    fixed.textContent = "⌘⌥1–9";
+    fixed.textContent = `${toolKeyLabel(1)}–9`;
     g.append(row("Tools", "Set per tool in the Tools list", fixed));
     if (Object.keys(settings.keys).length) {
       const all = group(b, "Defaults");

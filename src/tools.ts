@@ -1,3 +1,6 @@
+import { THIS_COMPUTER } from "./platform";
+import { toolKeyLabel } from "./shortcuts";
+
 /**
  * Tool floats (RKTTY-47): named commands you open in a floating terminal over
  * the current session with a hotkey (⌘⌥1 to ⌘⌥9). A tool runs on this Mac or
@@ -81,11 +84,11 @@ export class ToolsDialog {
       <input name="command" placeholder="Command, e.g. htop" autocomplete="off" autocapitalize="off" spellcheck="false" />
       <select name="onHost" title="Where it runs">
         <option value="host">This host</option>
-        <option value="local">This Mac</option>
+        <option value="local">${THIS_COMPUTER[0].toUpperCase() + THIS_COMPUTER.slice(1)}</option>
       </select>
       <select name="key" title="Hotkey">
         <option value="0">No key</option>
-        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<option value="${k}">⌘⌥${k}</option>`).join("")}
+        ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => `<option value="${k}">${toolKeyLabel(k)}</option>`).join("")}
       </select>
       <button type="button" class="tool-open" title="Open now">▶</button>
       <button type="button" class="tool-remove" title="Remove">×</button>`;

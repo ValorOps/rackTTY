@@ -16,6 +16,7 @@ use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system}
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager};
 
+use crate::platform;
 use crate::scrollback;
 use crate::shell_integration;
 use crate::tmux;
@@ -82,17 +83,121 @@ impl PtyState {
     }
 }
 
-/// The user's shell: `$SHELL`, falling back to zsh (the macOS default).
-pub fn user_shell() -> String {
-    std::env::var("SHELL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "/bin/zsh".to_string())
+/// The user's shell. macOS and Linux: `$SHELL`, falling back to zsh (the
+/// macOS default). Windows (RKTTY-10): `choice` from Settings > Terminal,
+/// one of "pwsh" (PowerShell 7), "powershell" (Windows PowerShell 5.1), "cmd"
+/// or "wsl"; anything else, or a shell that isn't installed, means PowerShell 7
+/// if it's installed, otherwise Windows PowerShell.
+pub fn user_shell(choice: Option<&str>) -> String {
+    #[cfg(windows)]
+    {
+        let first = match choice {
+            Some(c @ ("pwsh" | "powershell" | "cmd" | "wsl")) => c,
+            _ => "pwsh",
+        };
+        [first, "pwsh", "powershell", "cmd"]
+            .into_iter()
+            .find_map(windows_shell_path)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "cmd.exe".to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = choice;
+        std::env::var("SHELL")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "/bin/zsh".to_string())
+    }
 }
 
-/// The shell's program name ("zsh"), for pane titles.
+/// A local shell Settings > Terminal can offer (Windows).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ShellChoice {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub path: String,
+}
+
+/// The Windows shells that are installed, in the order Settings lists them.
+/// Empty on macOS and Linux, where the login shell is used.
+pub fn shell_choices() -> Vec<ShellChoice> {
+    #[cfg(windows)]
+    {
+        [
+            ("pwsh", "PowerShell 7"),
+            ("powershell", "Windows PowerShell"),
+            ("cmd", "Command Prompt"),
+            ("wsl", "WSL (default Linux distribution)"),
+        ]
+        .into_iter()
+        .filter_map(|(id, name)| {
+            windows_shell_path(id).map(|p| ShellChoice { id, name, path: p.to_string_lossy().into_owned() })
+        })
+        .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// Where a Windows shell is installed, if it is.
+#[cfg(windows)]
+fn windows_shell_path(id: &str) -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+    // App execution aliases (PowerShell from the Microsoft Store) are reparse
+    // points that `is_file` can't follow, so a link counts too.
+    let exists = |p: &PathBuf| p.is_file() || p.symlink_metadata().is_ok();
+    let env_dir = |var: &str| std::env::var_os(var).map(PathBuf::from);
+    let system32 = env_dir("SystemRoot").unwrap_or_else(|| PathBuf::from(r"C:\Windows")).join("System32");
+    let on_path = |exe: &str| {
+        std::env::var_os("PATH")
+            .into_iter()
+            .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+            .map(|d| d.join(exe))
+            .find(exists)
+    };
+    match id {
+        "pwsh" => on_path("pwsh.exe").or_else(|| {
+            ["ProgramFiles", "ProgramW6432"]
+                .into_iter()
+                .filter_map(env_dir)
+                .map(|d| d.join(r"PowerShell\7\pwsh.exe"))
+                .find(exists)
+        }),
+        "powershell" => Some(system32.join(r"WindowsPowerShell\v1.0\powershell.exe")).filter(exists),
+        "cmd" => env_dir("ComSpec").filter(exists).or_else(|| Some(system32.join("cmd.exe")).filter(exists)),
+        "wsl" => Some(system32.join("wsl.exe")).filter(exists),
+        _ => None,
+    }
+}
+
+/// The ssh program: the first `ssh` on PATH (Git for Windows' or the
+/// system's), or Windows' built-in OpenSSH client where PATH doesn't have it.
+fn ssh_program() -> String {
+    #[cfg(windows)]
+    {
+        let on_path = std::env::var_os("PATH")
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("ssh.exe").is_file()));
+        if !on_path {
+            let builtin = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
+                .join(r"System32\OpenSSH\ssh.exe");
+            if builtin.is_file() {
+                return builtin.to_string_lossy().into_owned();
+            }
+        }
+    }
+    "ssh".to_string()
+}
+
+/// The shell's program name ("zsh", "pwsh"), for pane titles.
 pub fn shell_name(shell: &str) -> String {
-    let name = shell.rsplit('/').next().unwrap_or(shell);
+    let name = shell.rsplit(['/', '\\']).next().unwrap_or(shell);
+    let name = match name.len().checked_sub(4) {
+        Some(i) if name.get(i..).is_some_and(|ext| ext.eq_ignore_ascii_case(".exe")) => &name[..i],
+        _ => name,
+    };
     if name.is_empty() { "shell".to_string() } else { name.to_string() }
 }
 
@@ -112,7 +217,8 @@ pub struct SshTarget {
     pub integration: bool,
 }
 
-/// The command line for a target: the user's login shell, or `ssh` to a host.
+/// The command line for a target: the user's login shell (or, on Windows,
+/// the shell chosen in Settings), or `ssh` to a host.
 ///
 /// SSH uses the system `ssh` binary, not a Rust SSH library, so everything in
 /// ~/.ssh/config (aliases, ProxyJump, keys, agent, known_hosts) works exactly
@@ -123,14 +229,19 @@ pub struct SshTarget {
 /// written (see shell_integration.rs); `None` starts a plain shell.
 fn command_for(
     target: Option<&SshTarget>,
+    shell_choice: Option<&str>,
     data_dir: Option<&Path>,
 ) -> anyhow::Result<CommandBuilder> {
     let Some(t) = target else {
-        let shell = user_shell();
+        let shell = user_shell(shell_choice);
         let mut cmd = CommandBuilder::new(&shell);
-        // `-l` = login shell, so ~/.zprofile etc. run like in Terminal.app.
-        cmd.arg("-l");
-        shell_integration::apply(&mut cmd, &shell, data_dir);
+        if cfg!(windows) {
+            shell_integration::apply_windows(&mut cmd, &shell);
+        } else {
+            // `-l` = login shell, so ~/.zprofile etc. run like in Terminal.app.
+            cmd.arg("-l");
+            shell_integration::apply(&mut cmd, &shell, data_dir);
+        }
         return Ok(cmd);
     };
     // The frontend validates these too; check again here because a value
@@ -146,7 +257,7 @@ fn command_for(
     } else {
         format!("{}@{}", t.user, t.host)
     };
-    let mut cmd = CommandBuilder::new("ssh");
+    let mut cmd = CommandBuilder::new(ssh_program());
     if t.integration && !shell_integration::opted_out() {
         // Run our bootstrap instead of the bare login shell. Giving ssh a
         // command turns off its automatic terminal, so ask for one with -t.
@@ -169,6 +280,7 @@ pub fn spawn_session(
     app: AppHandle,
     id: SessionId,
     target: Option<&SshTarget>,
+    shell_choice: Option<&str>,
     cwd: Option<&str>,
     persist: Option<&str>,
     restore: Option<&str>,
@@ -178,7 +290,7 @@ pub fn spawn_session(
     on_exit: Channel<Option<u32>>,
 ) -> anyhow::Result<(PtySession, bool)> {
     let data_dir = app.path().app_data_dir().ok();
-    let mut cmd = command_for(target, data_dir.as_deref())?;
+    let mut cmd = command_for(target, shell_choice, data_dir.as_deref())?;
 
     cmd.env("TERM", "xterm-256color");
     // xterm.js renders 24-bit color; tools check this to use it.
@@ -192,14 +304,14 @@ pub fn spawn_session(
     cmd.env("TERM_PROGRAM", "Vormux");
     // Apps launched from Finder/Dock may have no LANG; without it zsh treats
     // input as ASCII and mangles UTF-8 (accents, box-drawing, emoji).
-    if std::env::var_os("LANG").is_none() {
+    if cfg!(not(windows)) && std::env::var_os("LANG").is_none() {
         cmd.env("LANG", "en_US.UTF-8");
     }
     // Start in the folder asked for (a scratch shell opens where the current
     // session is), if it still exists; otherwise in home.
     let dir: Option<String> = match cwd.filter(|d| target.is_none() && Path::new(d).is_dir()) {
         Some(dir) => Some(dir.to_string()),
-        None => std::env::var("HOME").ok(),
+        None => platform::home_dir().map(|h| h.to_string_lossy().into_owned()),
     };
 
     if let (Some(key), Some(tmux_path), Some(base)) = (persist, tmux::usable(), data_dir.as_deref()) {
@@ -386,6 +498,7 @@ pub fn resize(session: &PtySession, rows: u16, cols: u16) -> anyhow::Result<()> 
 /// program set on its side, so this works without asking the program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
+#[cfg_attr(not(unix), allow(dead_code))] // ConPTY doesn't expose the modes
 pub enum InputMode {
     /// Normal line editing with echo: a shell running a command, `cat`, ...
     Line,
@@ -500,11 +613,14 @@ mod tests {
     use super::*;
 
     fn argv(t: &SshTarget) -> Vec<String> {
-        command_for(Some(t), None)
+        command_for(Some(t), None, None)
             .unwrap()
             .get_argv()
             .iter()
             .map(|a| a.to_string_lossy().into_owned())
+            .enumerate()
+            // The program may be a full path on Windows (System32\OpenSSH).
+            .map(|(i, a)| if i == 0 { shell_name(&a) } else { a })
             .collect()
     }
 
@@ -523,6 +639,8 @@ mod tests {
         assert_eq!(shell_name("/opt/homebrew/bin/fish"), "fish");
         assert_eq!(shell_name("bash"), "bash");
         assert_eq!(shell_name("/"), "shell");
+        assert_eq!(shell_name(r"C:\Program Files\PowerShell\7\pwsh.exe"), "pwsh");
+        assert_eq!(shell_name(r"C:\WINDOWS\system32\cmd.EXE"), "cmd");
     }
 
     #[test]
@@ -608,8 +726,8 @@ mod tests {
 
     #[test]
     fn rejects_option_like_values() {
-        assert!(command_for(Some(&target("-oProxyCommand=x", 22, "")), None).is_err());
-        assert!(command_for(Some(&target("host", 22, "-x")), None).is_err());
-        assert!(command_for(Some(&target("a b", 22, "")), None).is_err());
+        assert!(command_for(Some(&target("-oProxyCommand=x", 22, "")), None, None).is_err());
+        assert!(command_for(Some(&target("host", 22, "-x")), None, None).is_err());
+        assert!(command_for(Some(&target("a b", 22, "")), None, None).is_err());
     }
 }

@@ -6,9 +6,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { adoptSettings, applyAppearance, onSettingsChange } from "./settings";
 import { SettingsPanel } from "./settings-ui";
 import { receive, send } from "./settings-sync";
+import { isMac, isWindows } from "./platform";
 
 const inTauri = "__TAURI_INTERNALS__" in window;
-if (inTauri && /Mac/.test(navigator.userAgent)) document.documentElement.classList.add("mac");
+if (inTauri && isMac) document.documentElement.classList.add("mac");
+document.documentElement.classList.toggle("win", isWindows);
 
 const panel = new SettingsPanel(document.getElementById("settings-root")!, {
   // The import list is in the main window.
@@ -40,7 +42,7 @@ window.addEventListener("keydown", (e) => {
   // Recording a shortcut: every key belongs to the recorder.
   if (panel.recording) return;
   const typing = e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && e.target.type !== "range";
-  if ((e.key === "Escape" && !typing) || (e.metaKey && e.code === "KeyW")) {
+  if ((e.key === "Escape" && !typing) || ((isMac ? e.metaKey : e.ctrlKey) && e.code === "KeyW")) {
     e.preventDefault();
     closeWindow();
   }
