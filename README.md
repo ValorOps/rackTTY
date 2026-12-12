@@ -1,12 +1,20 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128@2x.png" width="128" height="128" alt="Vormux icon: a red vortex inside a glowing red border on black">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/banner-still.svg">
+    <img src="docs/readme/banner.svg" width="100%" alt="Vormux: every session has a pulse. A sidebar of four hosts whose borders glow green while output flows, amber when a command goes quiet and red when it may be stuck.">
+  </picture>
 </p>
 
 # Vormux
 
 **A host-first terminal for sysadmins and netadmins and devs alike.** Your hosts and local workspaces live in a sidebar, every session keeps running in the background, and each one shows a live heartbeat, so a command that hangs on one host is visible while you work on another.
 
-![Rack view: four live sessions as tiles on one board, one of them glowing amber](docs/rack-view.png)
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/demo-still.webp">
+  <img src="docs/readme/demo.webp" width="100%" alt="Vormux at work, sped up four times: commands run on web-01 and db-01 in split panes while backup-nas and pve-02 work in the background. Each sidebar entry glows green while output flows, db-01 turns amber and then red as apt-get goes quiet, and rack view then shows every session as a glowing tile.">
+</picture>
+
+<sub>Sped up 4x. Hosts and addresses are made up.</sub>
 
 ## What it does
 

@@ -26,8 +26,8 @@ async function menu(page, id, label) {
   await page.waitForTimeout(250);
 }
 
-async function newPage(browser) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 880 }, deviceScaleFactor: 2, userAgent: MAC_UA });
+async function newPage(browser, scale = 2) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 880 }, deviceScaleFactor: scale, userAgent: MAC_UA });
   await ctx.addInitScript({ path: path.join(__dirname, "demo-backend.js") });
   await ctx.addInitScript(() => {
     if (!localStorage.getItem("vormux.settings")) localStorage.setItem("vormux.settings", JSON.stringify({ accent: "graphite", fontSize: 13 }));
@@ -74,6 +74,33 @@ async function busy(page) {
 }
 
 const shots = {
+  /** Frames for the README's animated demo: the busy morning at 4x, then rack view. */
+  async demo(browser) {
+    const page = await newPage(browser, 1);
+    const dir = `${out}/demo`;
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    let n = 0, on = true;
+    const grab = (async () => {
+      while (on) {
+        const t = Date.now();
+        await page.screenshot({ path: `${dir}/${String(n++).padStart(4, "0")}.png` });
+        await page.waitForTimeout(Math.max(0, 400 - (Date.now() - t)));
+      }
+    })();
+    await page.mouse.move(700, 870);
+    await busy(page);
+    await page.keyboard.press("Shift+Meta+r");
+    await page.locator("#rack:not([hidden])").waitFor();
+    const fit = page.locator(".rack-btn", { hasText: "Fit All" });
+    if (await fit.count()) await fit.click();
+    await page.mouse.move(1430, 400);
+    await page.waitForTimeout(4000);
+    on = false;
+    await grab;
+    await page.context().close();
+  },
+
   async hero(browser) {
     const page = await newPage(browser);
     await busy(page);
