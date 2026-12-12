@@ -44,6 +44,9 @@
         <button id="scratch-btn" type="button" class="icon-btn" title="Scratch terminal (⌘J): a throwaway shell in the current folder" aria-label="Scratch terminal">
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" /><path d="M4.5 6.5 6.5 8l-2 1.5M8 10h3.5" /></svg>
         </button>
+        <button id="rack-btn" type="button" class="icon-btn" title="Rack view (⇧⌘R): every open session on one board" aria-label="Rack view">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="1.75" width="11" height="12.5" rx="1.5" /><path d="M2.5 6h11M2.5 10h11M5 3.9h.01M5 8h.01M5 12.1h.01" /></svg>
+        </button>
         <button id="tools-btn" type="button" class="icon-btn" title="Tools (⌘⌥1–9)" aria-label="Tools">
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1" /><rect x="9" y="2" width="5" height="5" rx="1" /><rect x="2" y="9" width="5" height="5" rx="1" /><rect x="9" y="9" width="5" height="5" rx="1" /></svg>
         </button>
@@ -58,6 +61,8 @@
       <!-- Tiled panes (split side by side or stacked), see src/panes.ts. -->
       <div id="tiles"></div>
       <div id="floating-panes"></div>
+      <!-- Rack view: every open session as a tile on a board (src/rack.ts). -->
+      <div id="rack" hidden></div>
       <div id="float" hidden>
         <div class="float-card" role="dialog" aria-labelledby="float-title">
           <header>

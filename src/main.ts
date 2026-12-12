@@ -16,6 +16,7 @@ import { adoptSettings, applyAppearance, onSettingsChange, setSetting, settings 
 import { ACTIONS, actionFor, comboFor, comboLabel, hint } from "./shortcuts";
 import { editNote, noteFor, noteSummary, onNoteChange } from "./notes";
 import { Command, Palette } from "./palette";
+import { Rack } from "./rack";
 import { allThemes } from "./themes";
 import { receive, send } from "./settings-sync";
 import { limits } from "./beat";
@@ -61,7 +62,10 @@ const events: SessionEvents = {
   onBeat: (s, r) => {
     const ws = workspaces.get(s.owner);
     // Every main session lights up its entry in the sidebar (RKTTY-31).
-    if (ws?.main === s) sidebar.setGlow(s.key, r);
+    if (ws?.main === s) {
+      sidebar.setGlow(s.key, r);
+      if (rack.isOpen) rack.setBeat(ws.key, r);
+    }
     paintOwnLine(s, r);
     attention.onBeat(s, r);
   },
@@ -69,6 +73,7 @@ const events: SessionEvents = {
   onFocus: (s) => {
     if (focused !== s && find.isOpen) find.close();
     focused = s;
+    if (rack.isOpen) return rackFocus(s.owner, false);
     const pane = workspaces.get(s.owner)?.pane;
     if (pane && paneHas(pane, s)) focusPane(pane, false);
   },
@@ -237,6 +242,14 @@ type Where = "here" | SplitDir | "float";
  */
 function open(target: Target, where: Where = "here"): void {
   const ws = getWorkspace(target);
+  if (rack.isOpen) {
+    // On the rack every session is a tile; splits and floats wait for the panes.
+    startWorkspace(ws);
+    rackTile(ws);
+    rackFocus(ws.key);
+    rack.reveal(ws.key);
+    return;
+  }
   if (where === "here") {
     if (ws.pane) {
       // Already on screen somewhere: go there.
@@ -378,6 +391,7 @@ function close(key: string): void {
   }
   // The entry stays listed (a local workspace keeps its folder), so you can
   // start it again.
+  rack.forget(key);
   sidebar.setGlow(key, null);
   status.setConnected(key, false);
   attention.forget(key);
@@ -604,6 +618,81 @@ function toggleSidebar(): void {
 sidebarToggle.addEventListener("click", toggleSidebar);
 setSidebarCollapsed(localStorage.getItem(SIDEBAR_KEY) === "1");
 
+// ---- rack view (RKTTY-51) ----
+
+/** The panes' workspaces while the rack has their terminals. */
+let rackPanes: [PaneView, string][] = [];
+
+const rack = new Rack(document.getElementById("rack")!, {
+  onFocus: (key) => rackFocus(key, false),
+  onOpen: (key) => closeRack(key),
+  onDone: () => closeRack(),
+  onResize: (key) => workspaces.get(key)?.main.refit(),
+});
+
+/** Put a workspace's terminal on the rack. */
+function rackTile(ws: Workspace): void {
+  if (rack.has(ws.key)) return;
+  rack.add(ws.key, ws.main.el);
+  ws.main.show(false);
+  rack.setTitle(ws.key, ...titleOf(ws.main));
+  rack.setBeat(ws.key, ws.main.running ? ws.main.beat.current : null);
+}
+
+function rackFocus(key: string, giveKeyboard = true): void {
+  const ws = workspaces.get(key);
+  if (!ws) return;
+  current = ws;
+  sidebar.setActive(key);
+  sidebar.setShown([]);
+  rack.setFocused(key);
+  attention.visited(ws.main);
+  if (giveKeyboard) ws.main.focus();
+}
+
+/** Show every open session as a tile on a board; the panes wait underneath. */
+function openRack(): void {
+  if (rack.isOpen) return;
+  hideFloat(false);
+  find.close();
+  saveState();
+  const was = current?.key;
+  rackPanes = allPanes().flatMap((p): [PaneView, string][] => (p.ws ? [[p, p.ws.key]] : []));
+  for (const [p] of rackPanes) p.detach();
+  rack.show();
+  for (const ws of workspaces.values()) rackTile(ws);
+  rack.restoreView();
+  if (was) rackFocus(was);
+  paintTitles();
+}
+
+/** Back to the panes as they were; `show` names a session to bring up there. */
+function closeRack(show?: string): void {
+  if (!rack.isOpen) return;
+  const key = show ?? current?.key;
+  for (const ws of workspaces.values()) {
+    ws.main.hide();
+    parking.append(ws.main.el);
+  }
+  rack.hide();
+  for (const [p, k] of rackPanes) {
+    const ws = workspaces.get(k);
+    if (ws && !ws.pane && allPanes().includes(p)) p.attach(ws);
+  }
+  rackPanes = [];
+  for (const p of allPanes()) if (!p.ws && !closePaneIfEmpty(p)) refillPane(p);
+  const ws = key ? workspaces.get(key) : null;
+  if (ws) open(ws.main.target);
+  else focusPane(allPanes().includes(focusedPane) ? focusedPane : tiles.panes()[0]);
+  requestAnimationFrame(refitAll);
+}
+
+function toggleRack(): void {
+  if (rack.isOpen) closeRack();
+  else openRack();
+}
+document.getElementById("rack-btn")!.addEventListener("click", toggleRack);
+
 // ---- keys ----
 
 /** What each shortcut does (the keys are in shortcuts.ts and Settings). */
@@ -620,6 +709,7 @@ const actions: Record<string, () => void> = {
   },
   sidebar: () => toggleSidebar(),
   settings: () => openSettings(),
+  rack: () => toggleRack(),
 };
 
 // Capture phase, so these never reach the terminal (and the shell).
@@ -651,6 +741,7 @@ window.addEventListener(
 function paintHints(): void {
   setSidebarCollapsed(document.body.classList.contains("sidebar-collapsed"));
   document.getElementById("settings-btn")!.title = `Settings${hint("settings")}`;
+  document.getElementById("rack-btn")!.title = `Rack view${hint("rack")}: every open session on one board`;
   document.getElementById("scratch-btn")!.title = `Scratch terminal${hint("scratch")}: a throwaway shell in the current folder`;
   document.getElementById("new-local")!.title = `New local shell${comboFor("split-right") ? ` (${comboLabel(comboFor("split-right"))} opens one in a split)` : ""}`;
   for (const p of allPanes()) p.setHints(hint("split-right"), hint("split-down"));
@@ -747,20 +838,25 @@ invoke<string>("shell_name").then(
  * the host). Local shells' sidebar entries follow their folder too. Along the
  * top edge of the window the title bar also drags the window.
  */
+function titleOf(s: Session): [string, string] {
+  const c = s.commands;
+  const idle = s.target.kind === "local" ? shellName : s.name;
+  const name = s.running && c.phase === "running" && c.command ? c.command : idle;
+  const where = s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
+  return [name, where];
+}
+
 function paintTitles(): void {
   for (const ws of workspaces.values()) {
     const s = ws.main;
     if (s.target.kind === "local" && s.commands.cwd) sidebar.setFolder(ws.key, s.commands.cwd);
   }
+  if (rack.isOpen) for (const ws of workspaces.values()) rack.setTitle(ws.key, ...titleOf(ws.main));
   for (const p of allPanes()) {
     const s = p.ws?.main;
     if (!s) continue;
-    const c = s.commands;
     const local = s.target.kind === "local";
-    const idle = local ? shellName : s.name;
-    const name = s.running && c.phase === "running" && c.command ? c.command : idle;
-    const where = s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
-    p.setTitle(name, where);
+    p.setTitle(...titleOf(s));
     p.setNote(noteSummary(p.ws!.key), noteFor(p.ws!.key));
     p.el.classList.toggle("remote", !local);
     p.el.classList.toggle("no-folder", local && !folderOf(p.ws!));
@@ -786,6 +882,8 @@ interface SavedState {
 
 const STATE_KEY = "racktty.state";
 let lastSaved = "";
+/** The pane layout as last saved; the rack view keeps it while the panes are empty. */
+let lastState: SavedState | null = null;
 /** Nothing is saved until the last state has been restored. */
 let restored = false;
 
@@ -794,7 +892,15 @@ function saveState(): void {
   const panes = allPanes();
   const drawers: SavedState["drawers"] = {};
   for (const ws of workspaces.values()) if (ws.open.bottom || ws.open.right) drawers[ws.key] = { ...ws.open };
-  const state: SavedState = {
+  const shown = new Set(rackPanes.map(([, key]) => key));
+  const state: SavedState = rack.isOpen && lastState
+    ? {
+        // The panes are empty while the rack is open: keep their last layout.
+        ...lastState,
+        background: [...workspaces.values()].filter((w) => !shown.has(w.key) && w.main.running).map((w) => w.key),
+        drawers,
+      }
+    : {
     tiles: tiles.save(),
     floats: floatingPanes.flatMap((p) =>
       p.ws ? [{ ws: p.ws.key, left: p.el.style.left, top: p.el.style.top, width: p.el.style.width, height: p.el.style.height }] : [],
@@ -803,6 +909,7 @@ function saveState(): void {
     background: [...workspaces.values()].filter((w) => !w.pane && w.main.running).map((w) => w.key),
     drawers,
   };
+  if (!rack.isOpen) lastState = state;
   const json = JSON.stringify(state);
   if (json === lastSaved) return;
   lastSaved = json;
@@ -1000,4 +1107,5 @@ invoke("pty_kill_all")
     }
     if (!ok && !focusedPane.ws) open({ kind: "local" });
     restored = true;
+    if (settings.reopenLast && rack.wasOpen) openRack();
   });

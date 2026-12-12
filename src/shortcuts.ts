@@ -21,6 +21,7 @@ export const ACTIONS: ShortcutAction[] = [
   { id: "find", title: "Find in scrollback", combo: "Meta+KeyF" },
   { id: "sidebar", title: "Hide or show the sidebar", combo: "Ctrl+Meta+KeyS" },
   { id: "settings", title: "Settings", combo: "Meta+Comma" },
+  { id: "rack", title: "Rack view (every session on one board)", combo: "Shift+Meta+KeyR" },
 ];
 
 /** The combo for an action now ("" when unset). */

@@ -407,6 +407,7 @@ body.resizing * {
 }
 .pane-main > .term,
 .pane-drawer > .term,
+.rack-body > .term,
 #float-body > .term {
   position: absolute;
   inset: 0;
@@ -962,7 +963,7 @@ dialog select {
   inherits: false;
   initial-value: 0deg;
 }
-.host::after {
+:is(.host, .rack-tile)::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -976,37 +977,37 @@ dialog select {
   opacity: 0;
   transition: opacity 300ms ease;
 }
-.host {
+:is(.host, .rack-tile) {
   transition: box-shadow 300ms ease;
 }
-.host.open::after {
+:is(.host, .rack-tile).open::after {
   opacity: 1;
 }
-.host.beat-idle,
-.host.beat-passive {
+:is(.host, .rack-tile).beat-idle,
+:is(.host, .rack-tile).beat-passive {
   --ring: var(--beat-idle);
 }
-.host.beat-busy {
+:is(.host, .rack-tile).beat-busy {
   --ring: color-mix(in srgb, var(--beat-active) 55%, transparent);
 }
-.host.beat-quiet {
+:is(.host, .rack-tile).beat-quiet {
   --ring: var(--beat-quiet);
   box-shadow: 0 0 6px color-mix(in srgb, var(--beat-quiet) 45%, transparent);
 }
-.host.beat-stuck {
+:is(.host, .rack-tile).beat-stuck {
   --ring: var(--beat-stuck);
   box-shadow: 0 0 10px color-mix(in srgb, var(--beat-stuck) 65%, transparent);
 }
-.host.beat-waiting {
+:is(.host, .rack-tile).beat-waiting {
   --ring: var(--beat-waiting);
   box-shadow: 0 0 8px color-mix(in srgb, var(--beat-waiting) 60%, transparent);
 }
-.host.beat-waiting::after {
+:is(.host, .rack-tile).beat-waiting::after {
   animation: beat-breathe 1.6s ease-in-out infinite;
 }
 
 /* Producing output: a light runs around the entry's edge. */
-.host.beat-active::after {
+:is(.host, .rack-tile).beat-active::after {
   background: conic-gradient(
     from var(--glow-angle),
     color-mix(in srgb, var(--beat-active) 25%, transparent) 0deg,
@@ -1017,7 +1018,7 @@ dialog select {
   );
   animation: glow-spin 1.4s linear infinite;
 }
-.host.beat-active {
+:is(.host, .rack-tile).beat-active {
   box-shadow: 0 0 6px color-mix(in srgb, var(--beat-active) 35%, transparent);
 }
 @keyframes glow-spin {
@@ -1027,7 +1028,7 @@ dialog select {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .host::after {
+  :is(.host, .rack-tile)::after {
     animation: none !important;
   }
 }
@@ -1062,10 +1063,10 @@ body.sidebar-collapsed .pane-view.top-left:not(.floating) .pane-head {
   top: calc((var(--titlebar-height) - 24px) / 2);
   right: 8px;
 }
-body.no-glow .host::after {
+body.no-glow :is(.host, .rack-tile)::after {
   display: none;
 }
-body.no-glow .host {
+body.no-glow :is(.host, .rack-tile) {
   box-shadow: none !important;
 }
 
@@ -1615,4 +1616,183 @@ input.switch:checked::after {
 }
 .settings-row.has-error .settings-label small {
   color: var(--down);
+}
+
+/* ---- rack view (RKTTY-51): every open session as a tile on a board ---- */
+
+#rack {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  background-color: var(--bg);
+  background-image: radial-gradient(rgb(var(--fg-rgb) / 0.09) 1px, transparent 1.5px);
+  background-size: 24px 24px;
+  cursor: grab;
+}
+#rack[hidden] {
+  display: none;
+}
+#rack.dragging,
+#rack.dragging * {
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* While a tile is dragged the terminals shouldn't swallow the mouse. */
+#rack.dragging .rack-body {
+  pointer-events: none;
+}
+.rack-top {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--titlebar-height);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: linear-gradient(var(--bg) 40%, transparent);
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+body.sidebar-collapsed .rack-top {
+  padding-left: 112px;
+}
+.rack-board {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+.rack-tile {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg);
+  outline: 1px solid var(--border);
+  cursor: default;
+}
+/* The glow keeps its weight on screen however far you zoom out. */
+.rack-tile::after {
+  padding: calc(2px / var(--rack-zoom, 1));
+}
+.rack-tile.beat-active {
+  box-shadow: 0 0 calc(14px / var(--rack-zoom, 1)) color-mix(in srgb, var(--beat-active) 40%, transparent);
+}
+.rack-tile.beat-quiet {
+  box-shadow: 0 0 calc(14px / var(--rack-zoom, 1)) color-mix(in srgb, var(--beat-quiet) 50%, transparent);
+}
+.rack-tile.beat-stuck {
+  box-shadow: 0 0 calc(22px / var(--rack-zoom, 1)) color-mix(in srgb, var(--beat-stuck) 70%, transparent);
+}
+.rack-tile.beat-waiting {
+  box-shadow: 0 0 calc(18px / var(--rack-zoom, 1)) color-mix(in srgb, var(--beat-waiting) 65%, transparent);
+}
+.rack-tile.focused {
+  outline: calc(1.5px / var(--rack-zoom, 1)) solid color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.rack-head {
+  position: relative;
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  background: var(--titlebar);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.rack-tile:not(.focused) .pane-name {
+  color: var(--muted);
+  font-weight: 500;
+}
+.rack-head .beat-line {
+  top: auto;
+  bottom: -1px;
+  height: 2px;
+}
+.rack-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.rack-grip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  z-index: 2;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 55%, rgb(var(--fg-rgb) / 0.25) 55% 62%, transparent 62% 72%, rgb(var(--fg-rgb) / 0.25) 72% 79%, transparent 79%);
+}
+.rack-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0 40px;
+  text-align: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+.rack-empty[hidden] {
+  display: none;
+}
+.rack-bar {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 3;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--titlebar);
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+  cursor: default;
+}
+.rack-btn {
+  height: 24px;
+  min-width: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.rack-btn:hover {
+  background: var(--panel-hover);
+}
+.rack-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.rack-btn.zoom {
+  min-width: 48px;
+  color: var(--muted);
+}
+.rack-btn.done {
+  color: var(--accent);
+  font-weight: 600;
+}
+body.rack-open #rack-btn {
+  color: var(--accent);
 }

@@ -708,3 +708,80 @@ module.exports["scrollback comes back after a restart"] = async (page) => {
 };
 
 module.exports.helpers = { type, enter, entry, screen };
+
+module.exports["rack view shows every session as a live tile"] = async (page) => {
+  // Two panes side by side: the local shell and a host.
+  await entry(page, "h1").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Open in Split Right" }).click();
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+  await page.waitForTimeout(600); // the layout is saved
+
+  // ⇧⌘R: both sessions become tiles holding their real terminals.
+  await page.keyboard.press("Shift+Meta+r");
+  await page.locator("#rack:not([hidden])").waitFor();
+  const tile = (id) => page.locator(`.rack-tile[data-key="${id}"]`);
+  await tile("local").waitFor();
+  await tile("h1").waitFor();
+  assert.equal(await page.locator(".rack-tile").count(), 2);
+  assert.equal(await tile("h1").locator(".pane-name").textContent(), "R630");
+  await page.waitForFunction(() => document.querySelector('.rack-tile[data-key="h1"] .xterm-rows').innerText.includes("Welcome to 192.168.8.30"));
+
+  // Typing in a tile reaches that session, and the tile glows with its heartbeat.
+  await tile("local").locator(".rack-body").click();
+  await page.waitForFunction(() => document.querySelector('.rack-tile[data-key="local"]').classList.contains("focused"));
+  await page.keyboard.type("echo on-the-rack");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector('.rack-tile[data-key="local"] .xterm-rows').innerText.includes("on-the-rack\n"));
+  await page.waitForFunction(() => /beat-(idle|active|busy)/.test(document.querySelector('.rack-tile[data-key="local"]').className));
+  assert.ok(await entry(page, "local").evaluate((el) => el.classList.contains("active")));
+
+  // A host picked in the sidebar joins the board as a third tile.
+  await entry(page, "h2").click();
+  await tile("h2").waitFor();
+  await page.waitForFunction(() => document.querySelector('.rack-tile[data-key="h2"]').classList.contains("focused"));
+
+  // Zoom out with the button, and fit.
+  const pct = async () => parseInt(await page.locator(".rack-btn.zoom").textContent(), 10);
+  await page.locator(".rack-btn.zoom").click();
+  assert.equal(await pct(), 100);
+  await page.locator(".rack-btn.out").click();
+  assert.equal(await pct(), 80);
+  await page.locator(".rack-btn.fit").click();
+  const boxes = await page.evaluate(() => {
+    const r = document.getElementById("rack").getBoundingClientRect();
+    return [...document.querySelectorAll(".rack-tile")].map((t) => {
+      const b = t.getBoundingClientRect();
+      return b.left >= r.left && b.top >= r.top && b.right <= r.right && b.bottom <= r.bottom;
+    });
+  });
+  assert.deepEqual(boxes, [true, true, true]);
+
+  // Drag a tile by its title; the place is remembered.
+  const before = await tile("h1").evaluate((el) => [el.style.left, el.style.top]);
+  const head = await tile("h1").locator(".rack-head").boundingBox();
+  await page.mouse.move(head.x + 40, head.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(head.x + 40, head.y + 260, { steps: 4 });
+  await page.mouse.up();
+  const after = await tile("h1").evaluate((el) => [el.style.left, el.style.top]);
+  assert.equal(after[0], before[0]);
+  assert.notEqual(after[1], before[1]);
+  assert.equal(parseInt(after[1], 10) % 20, 0); // snapped to the grid
+
+  // A reload comes back to the rack with the tile where it was put.
+  await page.waitForTimeout(600);
+  await page.reload();
+  await page.locator("#rack:not([hidden])").waitFor({ timeout: 8000 });
+  await tile("h1").waitFor();
+  assert.deepEqual(await tile("h1").evaluate((el) => [el.style.left, el.style.top]), after);
+  await tile("h2").waitFor(); // opened on the rack, still running in the background
+
+  // Double-click a tile's title: back to the panes, showing that session.
+  await tile("h2").locator(".rack-head").dblclick();
+  await page.locator("#rack").waitFor({ state: "hidden" });
+  assert.equal(await page.locator(".rack-tile").count(), 0);
+  assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "pve-01");
+  // The split is as it was, with real terminals back in the panes.
+  assert.equal(await page.locator("#tiles .pane-view").count(), 2);
+  assert.equal(await page.locator("#tiles .pane-view .pane-main .term:not([hidden]) .xterm").count(), 2);
+};
