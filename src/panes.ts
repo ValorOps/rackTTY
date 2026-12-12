@@ -1,0 +1,363 @@
+import { Session } from "./session";
+
+export type Side = "bottom" | "right";
+export const SIDES: Side[] = ["bottom", "right"];
+
+/**
+ * Everything that belongs to one sidebar entry: its main session and its
+ * drawers (RKTTY-45). A workspace shows in at most one pane at a time; the
+ * rest keep running in the background.
+ */
+export interface Workspace {
+  key: string;
+  main: Session;
+  drawers: Partial<Record<Side, Session>>;
+  open: Record<Side, boolean>;
+  /** The host's layout (RKTTY-46) has been applied. */
+  laidOut: boolean;
+  /** The pane showing it, if any. */
+  pane: PaneView | null;
+}
+
+export interface PaneEvents {
+  /** Clicked or typed into: becomes the pane the sidebar opens things in. */
+  onFocus: (p: PaneView) => void;
+  onClose: (p: PaneView) => void;
+  onSplit: (p: PaneView, dir: SplitDir) => void;
+  /** Float a tiled pane, or put a floating one back in the tiles. */
+  onToggleFloat: (p: PaneView) => void;
+}
+
+export type SplitDir = "right" | "down";
+
+/** Hidden holder for the terminals of workspaces not on screen. */
+export const parking = (() => {
+  const el = document.createElement("div");
+  el.id = "parking";
+  el.hidden = true;
+  document.body.append(el);
+  return el;
+})();
+
+const ICONS = {
+  right: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg>',
+  down: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg>',
+  float: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><rect x="7" y="7" width="5" height="4" rx="1"/></svg>',
+  close: '<svg viewBox="0 0 16 16"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>',
+};
+
+/**
+ * One pane: a title bar (what's running, where, and its heartbeat line along
+ * the bottom edge) over the workspace's main terminal and its drawers.
+ * Panes sit in the tiles (side by side or stacked) or float above them.
+ */
+export class PaneView {
+  readonly el = document.createElement("section");
+  readonly header = document.createElement("header");
+  readonly line = document.createElement("div");
+  readonly body = document.createElement("div");
+  readonly mainEl = document.createElement("div");
+  readonly drawerEls: Record<Side, HTMLElement> = {
+    bottom: document.createElement("div"),
+    right: document.createElement("div"),
+  };
+  private nameEl = document.createElement("span");
+  private detailEl = document.createElement("span");
+  ws: Workspace | null = null;
+  floating = false;
+
+  constructor(events: PaneEvents) {
+    this.el.className = "pane-view";
+    this.header.className = "pane-head";
+    this.nameEl.className = "pane-name";
+    this.detailEl.className = "pane-detail";
+    const spacer = document.createElement("span");
+    spacer.className = "spacer";
+    const buttons = document.createElement("span");
+    buttons.className = "pane-buttons";
+    const button = (cls: string, title: string, svg: string, act: () => void) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `pane-btn ${cls}`;
+      b.title = title;
+      b.setAttribute("aria-label", title);
+      b.innerHTML = svg;
+      b.addEventListener("mousedown", (e) => e.stopPropagation()); // not a drag
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        act();
+      });
+      buttons.append(b);
+    };
+    button("split-right", "Split right (⌘D opens a local shell there)", ICONS.right, () => events.onSplit(this, "right"));
+    button("split-down", "Split down (⌘⇧D opens a local shell there)", ICONS.down, () => events.onSplit(this, "down"));
+    button("float", "Float / dock this pane", ICONS.float, () => events.onToggleFloat(this));
+    button("close", "Close pane (the session keeps running)", ICONS.close, () => events.onClose(this));
+    this.header.append(this.nameEl, this.detailEl, spacer, buttons);
+    this.line.className = "beat-line";
+    this.header.append(this.line);
+
+    this.body.className = "pane-body";
+    this.mainEl.className = "pane-main";
+    for (const side of SIDES) {
+      const d = this.drawerEls[side];
+      d.className = `pane-drawer ${side}`;
+      d.hidden = true;
+      const line = document.createElement("div");
+      line.className = "beat-line";
+      d.append(line);
+    }
+    this.body.append(this.mainEl, this.drawerEls.right, this.drawerEls.bottom);
+    this.el.append(this.header, this.body);
+    this.el.addEventListener("mousedown", () => events.onFocus(this), true);
+  }
+
+  /** Show a workspace here, sending the one that was here to the background. */
+  attach(ws: Workspace): void {
+    if (this.ws === ws) return this.layout();
+    this.detach();
+    if (ws.pane) ws.pane.detach();
+    this.ws = ws;
+    ws.pane = this;
+    this.mainEl.append(ws.main.el);
+    ws.main.show(false);
+    this.layout();
+  }
+
+  /** Send this pane's workspace to the background (it keeps running). */
+  detach(): void {
+    const ws = this.ws;
+    if (!ws) return;
+    for (const s of [ws.main, ...Object.values(ws.drawers)]) {
+      if (!s) continue;
+      s.hide();
+      parking.append(s.el);
+    }
+    ws.pane = null;
+    this.ws = null;
+    this.setTitle("", "");
+  }
+
+  /** Show the drawers this workspace has open. */
+  layout(): void {
+    const ws = this.ws;
+    for (const side of SIDES) {
+      const d = ws?.drawers[side];
+      const on = !!(ws?.open[side] && d);
+      this.drawerEls[side].hidden = !on;
+      this.body.classList.toggle(`with-${side}`, on);
+      if (d && on) {
+        if (d.el.parentElement !== this.drawerEls[side]) this.drawerEls[side].append(d.el);
+        d.show(false);
+      } else if (d) {
+        d.hide();
+      }
+    }
+    requestAnimationFrame(() => this.refit());
+  }
+
+  refit(): void {
+    if (!this.ws) return;
+    for (const s of [this.ws.main, ...Object.values(this.ws.drawers)]) s?.refit();
+  }
+
+  /** The heartbeat line for one of this pane's sessions. */
+  lineFor(s: Session): HTMLElement | null {
+    if (s === this.ws?.main) return this.line;
+    for (const side of SIDES) if (this.ws?.drawers[side] === s) return this.drawerEls[side].querySelector(".beat-line");
+    return null;
+  }
+
+  setTitle(name: string, detail: string): void {
+    if (this.nameEl.textContent !== name) this.nameEl.textContent = name;
+    if (this.detailEl.textContent !== detail) this.detailEl.textContent = detail;
+  }
+
+  setFocused(on: boolean): void {
+    this.el.classList.toggle("focused", on);
+  }
+}
+
+type Node =
+  | { kind: "leaf"; pane: PaneView }
+  | { kind: "split"; dir: "row" | "column"; a: Node; b: Node; ratio: number };
+
+/**
+ * The tiled panes: a binary tree of splits. Each split is side by side (row)
+ * or stacked (column) with a divider you can drag.
+ */
+export class Tiles {
+  private root: Node;
+
+  constructor(
+    private host: HTMLElement,
+    first: PaneView,
+  ) {
+    this.root = { kind: "leaf", pane: first };
+    this.render();
+  }
+
+  panes(): PaneView[] {
+    const out: PaneView[] = [];
+    const walk = (n: Node): void => {
+      if (n.kind === "leaf") out.push(n.pane);
+      else {
+        walk(n.a);
+        walk(n.b);
+      }
+    };
+    walk(this.root);
+    return out;
+  }
+
+  /** Put `added` beside `target`: to its right or below it. */
+  split(target: PaneView, added: PaneView, dir: SplitDir): void {
+    const replace = (n: Node): Node => {
+      if (n.kind === "leaf") {
+        if (n.pane !== target) return n;
+        return { kind: "split", dir: dir === "right" ? "row" : "column", a: n, b: { kind: "leaf", pane: added }, ratio: 0.5 };
+      }
+      return { ...n, a: replace(n.a), b: replace(n.b) };
+    };
+    this.root = replace(this.root);
+    this.render();
+  }
+
+  /** Take a pane out; its neighbor grows into the space. False for the last one. */
+  remove(pane: PaneView): boolean {
+    if (this.root.kind === "leaf") return false;
+    const without = (n: Node): Node | null => {
+      if (n.kind === "leaf") return n.pane === pane ? null : n;
+      const a = without(n.a);
+      const b = without(n.b);
+      if (!a) return b;
+      if (!b) return a;
+      return { ...n, a, b };
+    };
+    const next = without(this.root);
+    if (!next) return false;
+    this.root = next;
+    pane.el.remove();
+    this.render();
+    return true;
+  }
+
+  render(): void {
+    const build = (n: Node): HTMLElement => {
+      if (n.kind === "leaf") return n.pane.el;
+      const box = document.createElement("div");
+      box.className = `split ${n.dir}`;
+      const a = document.createElement("div");
+      const b = document.createElement("div");
+      a.className = b.className = "tile";
+      const size = () => {
+        a.style.flex = `${n.ratio} 1 0`;
+        b.style.flex = `${1 - n.ratio} 1 0`;
+      };
+      size();
+      a.append(build(n.a));
+      b.append(build(n.b));
+      const divider = document.createElement("div");
+      divider.className = "divider";
+      divider.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        const rect = box.getBoundingClientRect();
+        const move = (m: MouseEvent) => {
+          const r = n.dir === "row" ? (m.clientX - rect.left) / rect.width : (m.clientY - rect.top) / rect.height;
+          n.ratio = Math.min(0.85, Math.max(0.15, r));
+          size();
+        };
+        const up = () => {
+          window.removeEventListener("mousemove", move);
+          window.removeEventListener("mouseup", up);
+          document.body.classList.remove("resizing");
+        };
+        document.body.classList.add("resizing");
+        window.addEventListener("mousemove", move);
+        window.addEventListener("mouseup", up);
+      });
+      box.append(a, divider, b);
+      return box;
+    };
+    this.host.replaceChildren(build(this.root));
+    this.host.classList.toggle("single", this.root.kind === "leaf");
+    // Panes along the top edge act as the window's title bar.
+    requestAnimationFrame(() => {
+      const top = this.host.getBoundingClientRect().top;
+      for (const p of this.panes()) {
+        const atTop = Math.abs(p.el.getBoundingClientRect().top - top) < 2;
+        for (const el of [p.header, ...p.header.querySelectorAll("span:not(.pane-buttons)")]) {
+          el.toggleAttribute("data-tauri-drag-region", atTop);
+        }
+      }
+    });
+  }
+}
+
+/** Let a floating pane be moved by its title bar and resized from its corner. */
+export function makeFloating(p: PaneView, layer: HTMLElement, index: number): void {
+  p.floating = true;
+  p.el.classList.add("floating");
+  for (const el of [p.header, ...p.header.querySelectorAll("span")]) el.removeAttribute("data-tauri-drag-region");
+  const box = layer.getBoundingClientRect();
+  const w = Math.round(box.width * 0.55);
+  const h = Math.round(box.height * 0.55);
+  const off = 28 * (index % 6);
+  Object.assign(p.el.style, {
+    left: `${Math.round((box.width - w) / 2) + off}px`,
+    top: `${Math.round((box.height - h) / 3) + off}px`,
+    width: `${w}px`,
+    height: `${h}px`,
+  });
+  if (!p.el.querySelector(".resize-grip")) {
+    const grip = document.createElement("div");
+    grip.className = "resize-grip";
+    p.el.append(grip);
+    drag(grip, (dx, dy, start) => {
+      p.el.style.width = `${Math.max(260, start.width + dx)}px`;
+      p.el.style.height = `${Math.max(140, start.height + dy)}px`;
+    });
+    drag(p.header, (dx, dy, start) => {
+      if (!p.floating) return;
+      const lim = layer.getBoundingClientRect();
+      p.el.style.left = `${Math.min(lim.width - 80, Math.max(-start.width + 80, start.left + dx))}px`;
+      p.el.style.top = `${Math.min(lim.height - 30, Math.max(0, start.top + dy))}px`;
+    });
+  }
+  layer.append(p.el);
+}
+
+/** Back into the tiles: drop the floating position. */
+export function unfloat(p: PaneView): void {
+  p.floating = false;
+  p.el.classList.remove("floating");
+  p.el.removeAttribute("style");
+}
+
+function drag(
+  handle: HTMLElement,
+  onMove: (dx: number, dy: number, start: { left: number; top: number; width: number; height: number }) => void,
+): void {
+  handle.addEventListener("mousedown", (e) => {
+    const pane = handle.closest<HTMLElement>(".pane-view");
+    if (!pane?.classList.contains("floating") || e.button !== 0) return;
+    e.preventDefault();
+    const start = {
+      left: pane.offsetLeft,
+      top: pane.offsetTop,
+      width: pane.offsetWidth,
+      height: pane.offsetHeight,
+    };
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const move = (m: MouseEvent) => onMove(m.clientX - x0, m.clientY - y0, start);
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+      document.body.classList.remove("resizing");
+    };
+    document.body.classList.add("resizing");
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  });
+}

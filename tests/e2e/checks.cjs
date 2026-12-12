@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 /** Type into the focused terminal (the main one if none has focus). */
 async function type(page, text) {
   const inTerm = await page.evaluate(() => document.activeElement?.classList.contains("xterm-helper-textarea"));
-  if (!inTerm) await page.locator("#terminal .term:not([hidden]) .xterm-helper-textarea").focus();
+  if (!inTerm) await page.locator(".pane-view.focused .pane-main .term:not([hidden]) .xterm-helper-textarea").focus();
   await page.keyboard.type(text);
 }
 async function enter(page, cmd) {
@@ -127,23 +127,23 @@ module.exports = {
 
   async "drawers open, run their own shell and close"(page) {
     await page.keyboard.press("Meta+b");
-    await page.locator("#drawer-bottom .term:not([hidden]) .xterm").waitFor();
-    assert.ok(await page.evaluate(() => document.getElementById("workspace").classList.contains("with-bottom")));
+    await page.locator(".pane-view.focused .pane-drawer.bottom .term:not([hidden]) .xterm").waitFor();
+    assert.ok(await page.evaluate(() => document.querySelector(".pane-view.focused .pane-body").classList.contains("with-bottom")));
     await enter(page, "echo in-drawer");
-    await page.waitForFunction(() => document.querySelector("#drawer-bottom .term:not([hidden]) .xterm-rows").innerText.includes("in-drawer"));
-    const main = await page.locator("#terminal .term:not([hidden]) .xterm-rows").innerText();
+    await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-drawer.bottom .term:not([hidden]) .xterm-rows").innerText.includes("in-drawer"));
+    const main = await page.locator(".pane-view.focused .pane-main .term:not([hidden]) .xterm-rows").innerText();
     assert.ok(!main.includes("in-drawer"));
     // From inside the drawer, ⌘B closes it and goes back to the main shell.
     await page.keyboard.press("Meta+b");
-    await page.locator("#drawer-bottom").waitFor({ state: "hidden" });
+    await page.locator(".pane-view.focused .pane-drawer.bottom").waitFor({ state: "hidden" });
     await page.keyboard.press("Meta+Backslash");
-    await page.locator("#drawer-right .term:not([hidden]) .xterm").waitFor();
+    await page.locator(".pane-view.focused .pane-drawer.right .term:not([hidden]) .xterm").waitFor();
     // Reopening the bottom drawer finds the same shell, still running.
     await page.keyboard.press("Meta+b");
-    await page.waitForFunction(() => document.querySelector("#drawer-bottom .term:not([hidden]) .xterm-rows")?.innerText.includes("in-drawer"));
+    await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-drawer.bottom .term:not([hidden]) .xterm-rows")?.innerText.includes("in-drawer"));
     // Each workspace has its own drawers.
     await entry(page, "h2").click();
-    await page.locator("#drawer-bottom").waitFor({ state: "hidden" });
+    await page.locator(".pane-view.focused .pane-drawer.bottom").waitFor({ state: "hidden" });
   },
 
   async "a host's layout opens its drawers on connect"(page) {
@@ -157,7 +157,7 @@ module.exports = {
     const layout = await page.evaluate(() => window.__mock.hosts.find((h) => h.id === "h2").layout);
     assert.deepEqual(layout, { bottom: { command: "echo from-layout", onHost: true, open: true }, right: null });
     await entry(page, "h2").click();
-    await page.waitForFunction(() => document.querySelector("#drawer-bottom .term:not([hidden]) .xterm-rows")?.innerText.includes("from-layout"));
+    await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-drawer.bottom .term:not([hidden]) .xterm-rows")?.innerText.includes("from-layout"));
     const targets = await page.evaluate(() => [...window.__mock.sessions.values()].map((s) => s.target?.host ?? "local"));
     assert.deepEqual(targets.filter((t) => t === "10.0.0.21").length, 2);
   },
@@ -219,6 +219,72 @@ module.exports = {
     await page.waitForTimeout(100);
     await enter(page, "exit");
     await page.locator("#float").waitFor({ state: "hidden" });
+  },
+
+  async "right-click opens hosts in split and floating panes"(page) {
+    const menu = async (id, label) => {
+      await entry(page, id).click({ button: "right" });
+      await page.locator(".context-menu .menu-item", { hasText: label }).click();
+    };
+    await menu("h1", "Open in Split Right");
+    await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+    assert.ok(await page.locator("#tiles > .split.row").isVisible());
+    // The new pane has the focus, the host's name in its title bar, and its own session.
+    assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "R630");
+    await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-main .xterm-rows")?.innerText.includes("192.168.8.30 $"));
+    // Both panes show their terminals at once.
+    assert.equal(await page.locator("#tiles .pane-main .term:not([hidden])").count(), 2);
+    await menu("h2", "Open in Split Down");
+    await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 3);
+    assert.ok(await page.locator(".split.column").isVisible());
+    // Floating pane: separate, movable, on top.
+    await menu("local", "Open in Floating Pane");
+    await page.locator("#floating-panes .pane-view.floating.focused").waitFor();
+    // Local shell left its tiled pane, which closed.
+    assert.equal(await page.locator("#tiles .pane-view").count(), 2);
+    const box = await page.locator(".pane-view.floating").boundingBox();
+    await page.mouse.move(box.x + 60, box.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 160, box.y + 75, { steps: 4 });
+    await page.mouse.up();
+    const moved = await page.locator(".pane-view.floating").boundingBox();
+    assert.ok(Math.abs(moved.x - box.x - 100) < 3 && Math.abs(moved.y - box.y - 60) < 3, JSON.stringify(moved));
+    // Typing goes to the floating pane.
+    await enter(page, "echo floating");
+    await page.waitForFunction(() => document.querySelector(".pane-view.floating .xterm-rows").innerText.includes("floating\n"));
+    // Sidebar click on a host already on screen focuses its pane.
+    await entry(page, "h1").click();
+    assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "R630");
+    // Closing a pane keeps its session running in the background.
+    await page.locator(".pane-view.focused .pane-head").hover();
+    await page.locator(".pane-view.focused .pane-btn.close").click();
+    assert.equal(await page.locator("#tiles .pane-view").count(), 1);
+    assert.ok(await entry(page, "h1").evaluate((li) => li.classList.contains("open")));
+    // The last tiled pane has no close button.
+    assert.equal(await page.locator("#tiles .pane-btn.close").isVisible(), false);
+  },
+
+  async "cmd-d splits with a new local shell"(page) {
+    await page.keyboard.press("Meta+d");
+    await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+    await entry(page, "local-2").waitFor();
+    assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "Local shell 2");
+    await page.keyboard.press("Meta+Shift+d");
+    await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 3);
+    // Ending the session from the sidebar closes its pane.
+    await entry(page, "local-3").hover();
+    await entry(page, "local-3").locator(".host-close").click();
+    await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+    // The divider resizes the split.
+    const div = page.locator("#tiles > .split > .divider");
+    const b = await div.boundingBox();
+    const left0 = (await page.locator("#tiles > .split > .tile").first().boundingBox()).width;
+    await page.mouse.move(b.x + 1, b.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(b.x - 120, b.y + 100, { steps: 4 });
+    await page.mouse.up();
+    const left1 = (await page.locator("#tiles > .split > .tile").first().boundingBox()).width;
+    assert.ok(left0 - left1 > 100, `${left0} -> ${left1}`);
   },
 };
 module.exports.helpers = { type, enter, entry, screen };

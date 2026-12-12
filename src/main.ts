@@ -10,38 +10,22 @@ import { KeepAwake } from "./awake";
 import { Tool, ToolsDialog, loadTools, saveTools, toolForKey } from "./tools";
 import { ImportDialog } from "./importer";
 import { hostLabel } from "./hosts";
+import { PaneEvents, PaneView, SIDES, Side, SplitDir, Tiles, Workspace, makeFloating, parking, unfloat } from "./panes";
+import { MenuItem, showMenu } from "./menu";
 
-type Side = "bottom" | "right";
-const SIDES: Side[] = ["bottom", "right"];
-
-const workspaceEl = document.getElementById("workspace")!;
-const mainPane = document.getElementById("terminal")!;
-const mainLine = document.getElementById("heartbeat")!;
-const panes: Record<Side, HTMLElement> = {
-  bottom: document.getElementById("drawer-bottom")!,
-  right: document.getElementById("drawer-right")!,
-};
+const tilesEl = document.getElementById("tiles")!;
+const floatingLayer = document.getElementById("floating-panes")!;
 const floatEl = document.getElementById("float")!;
 const floatBody = document.getElementById("float-body")!;
 
-/**
- * Everything that belongs to one sidebar entry: its main session and its
- * drawers (RKTTY-45). Switching entries swaps the whole set; the hidden ones
- * keep running.
- */
-interface Workspace {
-  key: string;
-  main: Session;
-  drawers: Partial<Record<Side, Session>>;
-  open: Record<Side, boolean>;
-  /** The host's layout (RKTTY-46) has been applied. */
-  laidOut: boolean;
-}
-
 /** Open workspaces by sidebar id ("local", "local-2" or a host id). */
 const workspaces = new Map<string, Workspace>();
-/** The workspace on screen. */
+/** The pane the sidebar opens things in: the last one clicked or typed in. */
+let focusedPane: PaneView;
+/** The workspace in the focused pane. */
 let current: Workspace | null = null;
+/** Floating panes, in stacking order (last is on top). */
+const floatingPanes: PaneView[] = [];
 /** Tool floats (RKTTY-47), by tool and where they run. */
 const floats = new Map<string, { tool: Tool; session: Session }>();
 /** The float on screen, if any. */
@@ -61,23 +45,24 @@ function* allSessions(): Generator<Session> {
   if (scratch) yield scratch;
 }
 
+function allPanes(): PaneView[] {
+  return [...tiles.panes(), ...floatingPanes];
+}
+
 const events: SessionEvents = {
   onBeat: (s, r) => {
     const ws = workspaces.get(s.owner);
-    if (ws?.main === s) {
-      // Every main session lights up its entry in the sidebar (RKTTY-31);
-      // the line on the pane edge follows the one on screen.
-      sidebar.setGlow(s.key, r);
-      if (ws === current) paintLine(mainLine, r);
-    } else {
-      paintOwnLine(s, r);
-    }
+    // Every main session lights up its entry in the sidebar (RKTTY-31).
+    if (ws?.main === s) sidebar.setGlow(s.key, r);
+    paintOwnLine(s, r);
     attention.onBeat(s, r);
   },
   onCommandFinished: (s, exit, ms) => attention.onCommandFinished(s, exit, ms),
   onFocus: (s) => {
     if (focused !== s && find.isOpen) find.close();
     focused = s;
+    const pane = workspaces.get(s.owner)?.pane;
+    if (pane && paneHas(pane, s)) focusPane(pane, false);
   },
   onExit: (s) => {
     // `exit` in the scratch shell closes it.
@@ -89,39 +74,125 @@ const events: SessionEvents = {
   },
 };
 
-/** Drawers and floats have their own heartbeat line along their top edge. */
+function paneHas(p: PaneView, s: Session): boolean {
+  return !!p.ws && (p.ws.main === s || Object.values(p.ws.drawers).includes(s));
+}
+
+/** Each pane, drawer and float has its own heartbeat line. */
 function paintOwnLine(s: Session, r: BeatReading): void {
   if (!s.visible) return;
   const el =
     s.el.parentElement === floatBody
       ? floatEl.querySelector<HTMLElement>(".beat-line")
-      : s.el.parentElement?.querySelector<HTMLElement>(":scope > .beat-line");
+      : (workspaces.get(s.owner)?.pane?.lineFor(s) ?? null);
   if (el) paintLine(el, r);
 }
 
-// ---- workspaces ----
+// ---- panes ----
 
-/**
- * Show the workspace for a sidebar entry, starting it if needed. Other
- * workspaces keep running in the background (RKTTY-30).
- */
-function open(target: Target): void {
+const paneEvents: PaneEvents = {
+  onFocus: (p) => focusPane(p, false),
+  onClose: (p) => closePane(p),
+  onSplit: (p, dir) => {
+    focusPane(p, false);
+    newLocal(dir);
+  },
+  onToggleFloat: (p) => toggleFloat(p),
+};
+
+const tiles = new Tiles(tilesEl, (focusedPane = new PaneView(paneEvents)));
+focusedPane.setFocused(true);
+
+/** Make a pane the one the sidebar and the hotkeys act on. */
+function focusPane(p: PaneView, giveKeyboard = true): void {
+  if (focusedPane !== p) {
+    focusedPane.setFocused(false);
+    focusedPane = p;
+    p.setFocused(true);
+  }
+  if (p.floating) {
+    // Bring it to the front.
+    const i = floatingPanes.indexOf(p);
+    if (i >= 0 && i !== floatingPanes.length - 1) {
+      floatingPanes.splice(i, 1);
+      floatingPanes.push(p);
+      floatingLayer.append(p.el);
+    }
+  }
+  current = p.ws;
+  syncSidebar();
+  if (p.ws) {
+    attention.visited(p.ws.main);
+    paintLine(p.line, p.ws.main.beat.current);
+    if (giveKeyboard) p.ws.main.focus();
+  }
+  paintTitles();
+}
+
+function syncSidebar(): void {
+  if (current) sidebar.setActive(current.key);
+  sidebar.setShown(allPanes().flatMap((p) => (p.ws && p !== focusedPane ? [p.ws.key] : [])));
+}
+
+function getWorkspace(target: Target): Workspace {
   const key = keyFor(target);
   let ws = workspaces.get(key);
   if (!ws) {
     ws = {
       key,
-      main: new Session(target, mainPane, events),
+      main: new Session(target, parking, events),
       drawers: {},
       open: { bottom: false, right: false },
       laidOut: false,
+      pane: null,
     };
     workspaces.set(key, ws);
   } else if (!ws.main.running) {
     // Reconnecting after the session ended: pick up any edit to the host.
     ws.main.target = target;
   }
-  show(ws);
+  return ws;
+}
+
+type Where = "here" | SplitDir | "float";
+
+/**
+ * Show the workspace for a sidebar entry, starting it if needed: in the
+ * focused pane ("here"), in a new pane split off it, or in a floating pane.
+ * Other workspaces keep running in the background (RKTTY-30).
+ */
+function open(target: Target, where: Where = "here"): void {
+  const ws = getWorkspace(target);
+  if (where === "here") {
+    if (ws.pane) {
+      // Already on screen somewhere: go there.
+      focusPane(ws.pane);
+    } else {
+      // A tool float belongs to the workspace you left; the scratch shell stays.
+      if (floatShown !== scratch) hideFloat(false);
+      focusedPane.attach(ws);
+      focusPane(focusedPane);
+    }
+  } else {
+    // Moving it out of another pane: that pane closes if it would be empty.
+    const old = ws.pane;
+    if (old) {
+      old.detach();
+      if (!closePaneIfEmpty(old)) refillPane(old);
+    }
+    const p = new PaneView(paneEvents);
+    observe(p);
+    if (where === "float") {
+      makeFloating(p, floatingLayer, floatingPanes.length);
+      floatingPanes.push(p);
+    } else {
+      // Split the focused tiled pane (a floating one can't be split).
+      const base = focusedPane.floating ? (tiles.panes().slice(-1)[0] ?? focusedPane) : focusedPane;
+      tiles.split(base, p, where);
+    }
+    p.attach(ws);
+    focusPane(p);
+  }
   ws.main.start(); // no-op while it is running
   if (!ws.laidOut) {
     ws.laidOut = true;
@@ -129,49 +200,81 @@ function open(target: Target): void {
     const layout = target.kind === "host" ? target.host.layout : null;
     for (const side of SIDES) if (layout?.[side]?.open) setDrawer(ws, side, true, false);
   }
+  requestAnimationFrame(refitAll);
 }
 
-function show(ws: Workspace): void {
-  if (current && current !== ws) {
-    current.main.hide();
-    for (const d of Object.values(current.drawers)) d?.hide();
-  }
-  current = ws;
-  // A tool float belongs to the workspace you left; the scratch shell stays.
-  if (floatShown !== scratch) hideFloat(false);
-  layoutPanes();
-  ws.main.show();
-  for (const side of SIDES) {
-    const d = ws.drawers[side];
-    if (ws.open[side] && d) d.show(false);
-  }
-  sidebar.setActive(ws.key);
-  paintLine(mainLine, ws.main.beat.current);
-  attention.visited(ws.main);
-  paintTitle();
+/** Close a floating or extra tiled pane once nothing is in it. */
+function closePaneIfEmpty(p: PaneView): boolean {
+  if (p.ws) return false;
+  return removePane(p);
 }
 
-/** Show the drawer panes the current workspace has open. */
-function layoutPanes(): void {
-  for (const side of SIDES) {
-    const on = !!current?.open[side];
-    panes[side].hidden = !on;
-    workspaceEl.classList.toggle(`with-${side}`, on);
-    const d = current?.drawers[side];
-    if (on && d) paintLine(panes[side].querySelector(".beat-line")!, d.beat.current);
+function removePane(p: PaneView): boolean {
+  if (p.floating) {
+    floatingPanes.splice(floatingPanes.indexOf(p), 1);
+    p.el.remove();
+  } else if (!tiles.remove(p)) {
+    return false; // the last tiled pane stays
   }
-  // Pane sizes changed: refit what's visible.
+  resized.unobserve(p.body);
+  if (focusedPane === p) focusPane(tiles.panes()[0]);
+  else syncSidebar();
+  requestAnimationFrame(refitAll);
+  return true;
+}
+
+/** Give an empty pane something to show: a background workspace, or the local shell. */
+function refillPane(p: PaneView): void {
+  const next = [...workspaces.values()].find((w) => !w.pane);
+  if (next) p.attach(next);
+  else {
+    const was = focusedPane;
+    focusedPane = p;
+    open({ kind: "local" });
+    if (was !== p && allPanes().includes(was)) focusPane(was, false);
+  }
+}
+
+/** The × on a pane's title bar: its workspace keeps running in the background. */
+function closePane(p: PaneView): void {
+  if (!p.floating && tiles.panes().length === 1) return;
+  if (p.ws) for (const s of [p.ws.main, ...Object.values(p.ws.drawers)]) if (s) find.forget(s);
+  p.detach();
+  removePane(p);
+}
+
+/** Float a tiled pane, or dock a floating one to the right of the focused tiles. */
+function toggleFloat(p: PaneView): void {
+  if (p.floating) {
+    floatingPanes.splice(floatingPanes.indexOf(p), 1);
+    unfloat(p);
+    const base = tiles.panes().slice(-1)[0];
+    tiles.split(base, p, "right");
+  } else {
+    if (tiles.panes().length === 1) {
+      // The last tiled pane can't leave; float its workspace in a new pane.
+      if (p.ws) open(p.ws.main.target, "float");
+      return;
+    }
+    tiles.remove(p);
+    makeFloating(p, floatingLayer, floatingPanes.length);
+    floatingPanes.push(p);
+  }
+  focusPane(p);
   requestAnimationFrame(refitAll);
 }
 
 function refitAll(): void {
-  for (const s of allSessions()) s.refit();
+  for (const p of allPanes()) p.refit();
+  floatShown?.refit();
 }
 
-/** Close a workspace from the sidebar's close button. */
+/** Close a workspace from the sidebar: ends its sessions. */
 function close(key: string): void {
   const ws = workspaces.get(key);
   if (!ws) return;
+  const pane = ws.pane;
+  pane?.detach();
   workspaces.delete(key);
   for (const s of [ws.main, ...Object.values(ws.drawers)]) {
     if (!s) continue;
@@ -192,24 +295,42 @@ function close(key: string): void {
   sidebar.setGlow(key, null);
   status.setConnected(key, false);
   attention.forget(key);
-  if (ws === current) {
-    current = null;
-    // Fall back to another open workspace, or the local shell.
-    const next = workspaces.values().next().value;
-    if (next) show(next);
-    else open({ kind: "local" });
+  if (pane && !closePaneIfEmpty(pane)) {
+    refillPane(pane);
+    if (pane === focusedPane) focusPane(pane);
+  }
+  if (focusedPane === pane || !current || current === ws) {
+    current = focusedPane.ws;
+    syncSidebar();
   }
 }
 
-/** The sidebar's + on Local shell: open another local session, numbered
- * with the lowest free number ("Local shell 2", 3...). */
-function newLocal(): void {
+/** The sidebar's + on Local shell (or ⌘D / ⌘⇧D): open another local
+ * session, numbered with the lowest free number ("Local shell 2", 3...). */
+function newLocal(where: Where = "here"): void {
   let n = 2;
   while (workspaces.has(`local-${n}`)) n++;
   const id = `local-${n}`;
   const name = `Local shell ${n}`;
   sidebar.addLocal(id, name);
-  open({ kind: "local", id, name });
+  open({ kind: "local", id, name }, where);
+}
+
+/** Right-click on a sidebar entry. */
+function entryMenu(target: Target, x: number, y: number): void {
+  const key = keyFor(target);
+  const ws = workspaces.get(key);
+  const items: MenuItem[] = [
+    { label: ws?.pane ? "Show" : "Open", action: () => open(target) },
+    { label: "Open in Split Right", action: () => open(target, "right") },
+    { label: "Open in Split Down", action: () => open(target, "down") },
+    { label: "Open in Floating Pane", action: () => open(target, "float") },
+  ];
+  if (ws?.pane) items.push("-", { label: "Close Pane", action: () => closePane(ws.pane!), disabled: !ws.pane.floating && tiles.panes().length === 1 });
+  if (ws || target.kind === "host") items.push("-");
+  if (ws) items.push({ label: "End Session", action: () => close(key) });
+  if (target.kind === "host") items.push({ label: "Edit Host…", action: () => sidebar.editHost(target.host.id) });
+  showMenu(x, y, items);
 }
 
 // ---- drawers (RKTTY-45) ----
@@ -221,7 +342,7 @@ function drawerSession(ws: Workspace, side: Side): Session {
   const target = ws.main.target;
   const spec = target.kind === "host" ? target.host.layout?.[side] : null;
   const onHost = !!spec?.onHost && target.kind === "host";
-  d = new Session(onHost ? target : { kind: "local" }, panes[side], events, {
+  d = new Session(onHost ? target : { kind: "local" }, parking, events, {
     key: `${ws.key}#${side}`,
     owner: ws.key,
     label: `${ws.main.name}, ${side} drawer`,
@@ -234,16 +355,15 @@ function drawerSession(ws: Workspace, side: Side): Session {
 function setDrawer(ws: Workspace, side: Side, on: boolean, focus = true): void {
   ws.open[side] = on;
   const d = on ? drawerSession(ws, side) : ws.drawers[side];
-  if (ws !== current) return;
-  // Show the pane first: a terminal in a hidden pane can't take focus.
-  layoutPanes();
+  if (on) d?.start();
+  if (!ws.pane) return;
+  // Show the drawer first: a terminal in a hidden pane can't take focus.
+  ws.pane.layout();
   if (on && d) {
-    d.show(focus);
-    d.start();
+    if (focus) d.focus();
   } else if (d) {
-    d.hide();
     find.forget(d);
-    ws.main.focus();
+    if (focused === d) ws.main.focus();
   }
 }
 
@@ -379,6 +499,9 @@ window.addEventListener(
       toggleScratch();
     } else if (e.code === "Backslash" && !e.altKey && !e.shiftKey) {
       toggleDrawer("right");
+    } else if (e.code === "KeyD" && !e.altKey) {
+      // ⌘D: a new local shell in a pane to the right; ⌘⇧D: below.
+      newLocal(e.shiftKey ? "down" : "right");
     } else if (e.altKey && /^Digit[1-9]$/.test(e.code)) {
       const tool = toolForKey(tools, Number(e.code.slice(5)));
       if (tool) toggleTool(tool);
@@ -393,25 +516,22 @@ window.addEventListener(
   true,
 );
 
-// ---- title bar ----
-
-const titleName = document.getElementById("title-name")!;
-const titleDetail = document.getElementById("title-detail")!;
+// ---- title bars ----
 
 /**
- * The bar above the terminal: what the visible session is doing (the running
- * command, or its name) and where (its folder, or the host). Like a Mac
- * window title, it also drags the window.
+ * Each pane's title bar: what its session is doing (the running command, or
+ * its name) and where (its folder, or the host). Along the top edge of the
+ * window it also drags the window, like a Mac title bar.
  */
-function paintTitle(): void {
-  const s = current?.main;
-  if (!s) return;
-  const c = s.commands;
-  const name = s.running && c.phase === "running" && c.command ? c.command : s.name;
-  const where =
-    s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
-  if (titleName.textContent !== name) titleName.textContent = name;
-  if (titleDetail.textContent !== where) titleDetail.textContent = where;
+function paintTitles(): void {
+  for (const p of allPanes()) {
+    const s = p.ws?.main;
+    if (!s) continue;
+    const c = s.commands;
+    const name = s.running && c.phase === "running" && c.command ? c.command : s.name;
+    const where = s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
+    p.setTitle(name, where);
+  }
 }
 
 // Vibrancy (the frosted sidebar) only exists in the Mac app.
@@ -433,7 +553,7 @@ window.setInterval(() => {
     if (s.running && s.commands.phase === "running") busy = true;
   }
   awake.setBusy(busy);
-  paintTitle();
+  paintTitles();
   for (const ws of workspaces.values()) {
     if (ws.main.target.kind === "host") status.setConnected(ws.key, ws.main.running);
   }
@@ -441,14 +561,19 @@ window.setInterval(() => {
 
 // Refit visible terminals whenever a pane changes size. Hidden ones are
 // refitted when shown.
-const resized = new ResizeObserver(refitAll);
-for (const el of [mainPane, panes.bottom, panes.right, floatBody]) resized.observe(el);
+const resized = new ResizeObserver(() => requestAnimationFrame(refitAll));
+function observe(p: PaneView): void {
+  resized.observe(p.body);
+}
+for (const p of tiles.panes()) observe(p);
+resized.observe(floatBody);
 
 // Host sidebar: clicking an entry switches the terminal to it.
 const sidebar = new Sidebar({
   onSelect: open,
   onClose: close,
-  onNewLocal: newLocal,
+  onNewLocal: () => newLocal(),
+  onContextMenu: entryMenu,
   onRender: () => status.repaint(),
   onHostsChanged: (hosts) => {
     status.setHosts(hosts);
