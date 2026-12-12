@@ -471,4 +471,23 @@ module.exports["finder and get info from the pane title bar"] = async (page) => 
   await card.waitFor({ state: "detached" });
 };
 
+module.exports["design themes bring their own accent"] = async (page) => {
+  await page.keyboard.press("Meta+Comma");
+  const v = (name) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+  for (const [id, accent, bg] of [
+    ["midnight", "#57c1ff", "#07080a"],
+    ["ember", "#e8a065", "#2b2622"],
+    ["indigo", "#5e6ad2", "#010102"],
+    ["void", "#00d992", "#101010"],
+    ["paper", "#007aff", "#fdfcfc"],
+  ]) {
+    await page.locator(`.theme-card[data-theme="${id}"]`).click();
+    assert.equal(await v("--accent"), accent);
+    assert.equal(await v("--bg"), bg);
+  }
+  // A macOS accent still overrides it.
+  await page.locator(".settings-row", { hasText: "Accent color" }).locator("select").selectOption("pink");
+  assert.equal(await v("--accent"), "#ff2d55"); // Paper Mono is light
+};
+
 module.exports.helpers = { type, enter, entry, screen };

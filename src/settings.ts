@@ -14,7 +14,7 @@ export interface Settings {
   theme: string;
   lightTheme: string;
   darkTheme: string;
-  /** "theme" uses the theme's cursor color. */
+  /** A macOS accent color, or "theme" for the theme's own. */
   accent: string;
   /** How see-through the frosted sidebar is, 0 (solid) to 1 (clear). */
   frost: number;
@@ -47,7 +47,8 @@ export const DEFAULTS: Settings = {
   theme: "charcoal",
   lightTheme: "catppuccin-latte",
   darkTheme: "charcoal",
-  accent: "blue",
+  // Each theme's own accent (Charcoal's is macOS blue).
+  accent: "theme",
   frost: 0.65,
   fontFamily: "SF Mono",
   fontSize: 13,
@@ -80,7 +81,7 @@ export const ACCENTS: Record<string, { name: string; dark: string; light: string
   yellow: { name: "Yellow", dark: "#ffd60a", light: "#ffcc00" },
   green: { name: "Green", dark: "#30d158", light: "#34c759" },
   graphite: { name: "Graphite", dark: "#98989d", light: "#8e8e93" },
-  theme: { name: "Theme's cursor color", dark: "", light: "" },
+  theme: { name: "Theme's own accent", dark: "", light: "" },
 };
 
 /** Terminal fonts offered (the first one installed is used). */
@@ -139,7 +140,7 @@ systemDark?.addEventListener("change", () => {
 
 export function accentColor(theme = activeTheme()): string {
   const a = ACCENTS[settings.accent] ?? ACCENTS.blue;
-  if (settings.accent === "theme") return theme.term.cursor;
+  if (settings.accent === "theme") return theme.accent ?? theme.term.cursor;
   return theme.dark ? a.dark : a.light;
 }
 

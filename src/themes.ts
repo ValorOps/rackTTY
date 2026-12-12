@@ -19,6 +19,8 @@ export interface Theme {
   name: string;
   dark: boolean;
   term: TermColors;
+  /** The theme's own accent (Settings > Accent > Theme's own accent); else its cursor color. */
+  accent?: string;
   /** Window colors to use as-is instead of working them out (rackTTY Charcoal). */
   ui?: Partial<Record<string, string>>;
   /** Imported from a file (can be removed). */
@@ -82,6 +84,42 @@ export const BUILT_IN: Theme[] = [
     "#393552 #eb6f92 #3e8fb0 #f6c177 #9ccfd8 #c4a7e7 #ea9a97 #e0def4 #6e6a86 #eb6f92 #3e8fb0 #f6c177 #9ccfd8 #c4a7e7 #ea9a97 #e0def4"),
   t("rose-pine-dawn", "Rosé Pine Dawn", false, "#faf4ed", "#575279", "#9893a5", "#dfdad9",
     "#f2e9e1 #b4637a #286983 #ea9d34 #56949f #907aa9 #d7827e #575279 #9893a5 #b4637a #286983 #ea9d34 #56949f #907aa9 #d7827e #575279"),
+
+  // rackTTY's own design themes: window and terminal colors built around a
+  // design palette (surfaces, hairlines, ink and one accent). The ANSI
+  // colors are derived to sit with each palette.
+  {
+    ...t("midnight", "Midnight Hairline", true, "#07080a", "#cdcdcd", "#57c1ff", "#242728",
+      "#121212 #ff6161 #59d499 #ffc533 #57c1ff #c58cff #5ed6d6 #cdcdcd #434345 #ff8585 #7ee2b0 #ffd666 #85d2ff #d6adff #8ae4e4 #f4f4f6"),
+    accent: "#57c1ff",
+    ui: { titlebar: "#0d0d0d", panel: "#101111", "panel-raised": "#121212", text: "#f4f4f6", muted: "#9c9c9d", "sidebar-rgb": "13 13 13" },
+  },
+  {
+    ...t("ember", "Ember Den", true, "#2b2622", "#c9c0ad", "#e8a065", "#4a433d",
+      "#383330 #e06c5e #a3b86c #e5b567 #7fa2c7 #c792a8 #84b5a5 #c9c0ad #6b635b #f08a7c #bcd08a #f2cc85 #9dbbdc #dbadc0 #a2cdbd #f7f5f0"),
+    accent: "#e8a065",
+    ui: { titlebar: "#2f2a26", panel: "#383330", "panel-raised": "#3f3a36", text: "#f7f5f0", muted: "#aea69c", "sidebar-rgb": "47 42 38" },
+  },
+  {
+    ...t("indigo", "Indigo Grid", true, "#010102", "#d0d6e0", "#5e6ad2", "#23252a",
+      "#18191a #eb5757 #27a644 #f2c94c #5e6ad2 #b38bff #4cb7c9 #d0d6e0 #62666d #ff7a7a #4cc764 #ffdb70 #828fff #c9a8ff #70cfe0 #f7f8f8"),
+    accent: "#5e6ad2",
+    ui: { titlebar: "#0f1011", panel: "#141516", "panel-raised": "#191a1b", text: "#f7f8f8", muted: "#8a8f98", "sidebar-rgb": "15 16 17" },
+  },
+  {
+    // The emerald accent is bluer than the heartbeat's green, so a working
+    // session's pulse still reads as the heartbeat and not as the accent.
+    ...t("void", "Void Emerald", true, "#101010", "#bdbdbd", "#00d992", "#3d3a39",
+      "#1a1a1a #f2555a #2fd6a1 #e6c15a #5b9cf5 #b48cf2 #3fc9d4 #bdbdbd #5c5958 #ff7a7e #5ef0bd #f5d47e #82b6ff #cba9ff #6fdde6 #f2f2f2"),
+    accent: "#00d992",
+    ui: { titlebar: "#141414", panel: "#1a1a1a", "panel-raised": "#222121", text: "#f2f2f2", muted: "#8b949e", "sidebar-rgb": "26 26 26" },
+  },
+  {
+    ...t("paper", "Paper Mono", false, "#fdfcfc", "#201d1d", "#007aff", "#e4dfdf",
+      "#302c2c #e0352b #248a3d #b25000 #007aff #8e44ad #0e7c86 #9a9898 #646262 #ff3b30 #30a14e #c96a00 #3395ff #a55dc4 #1597a3 #424245"),
+    accent: "#007aff",
+    ui: { titlebar: "#f8f7f7", panel: "#f8f7f7", "panel-raised": "#f1eeee", text: "#201d1d", muted: "#646262", "sidebar-rgb": "248 247 247" },
+  },
 ];
 
 // ---- imported themes ----
