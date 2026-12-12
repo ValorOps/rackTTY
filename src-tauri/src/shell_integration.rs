@@ -1,7 +1,7 @@
 //! Shell integration: make the local shell report when commands start and
 //! finish (OSC 133 markers), without editing the user's dotfiles.
 //!
-//! Local shells: zsh only for now. zsh reads `$ZDOTDIR/.zshenv` first, so we point
+//! Local shells on macOS and Linux: zsh only for now. zsh reads `$ZDOTDIR/.zshenv` first, so we point
 //! `ZDOTDIR` at a folder holding our own `.zshenv` (see
 //! `shell-integration/zsh/.zshenv`). That file restores the user's real
 //! `ZDOTDIR`, sources their `.zshenv`, and installs the hooks; every later
@@ -12,6 +12,11 @@
 //! integration to a temporary folder there, starts the user's shell with it,
 //! and the shell deletes the folder as soon as it has read the file, so
 //! nothing stays behind on the host.
+//!
+//! Windows (RKTTY-10): PowerShell gets `shell-integration/powershell/vormux.ps1`
+//! as `-NoExit -EncodedCommand`, which runs after the user's profile and
+//! needs no file on disk (and so no execution policy change). cmd.exe gets a
+//! `PROMPT` that reports the current folder (OSC 7) and nothing else.
 
 use base64::Engine;
 use std::fs;
@@ -22,6 +27,7 @@ use portable_pty::CommandBuilder;
 /// The shim, compiled into the binary so a release build needs no extra files.
 const ZSHENV: &str = include_str!("../shell-integration/zsh/.zshenv");
 const BASHRC: &str = include_str!("../shell-integration/bash/rc");
+const POWERSHELL: &str = include_str!("../shell-integration/powershell/vormux.ps1");
 
 /// Set `VORMUX_SHELL_INTEGRATION=0` in the environment Vormux is started
 /// from to get a plain shell. The name from before the rename still works.
@@ -74,6 +80,73 @@ pub fn apply(cmd: &mut CommandBuilder, shell: &str, data_dir: Option<&Path>) -> 
     true
 }
 
+/// What kind of local shell a Windows shell path is, from its file name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowsShell {
+    /// pwsh.exe (PowerShell 7) or powershell.exe (Windows PowerShell 5.1).
+    PowerShell,
+    Cmd,
+    Wsl,
+    Other,
+}
+
+pub fn windows_shell_kind(shell: &str) -> WindowsShell {
+    let name = shell.rsplit(['/', '\\']).next().unwrap_or(shell).to_ascii_lowercase();
+    match name.strip_suffix(".exe").unwrap_or(&name) {
+        "pwsh" | "powershell" => WindowsShell::PowerShell,
+        "cmd" => WindowsShell::Cmd,
+        "wsl" => WindowsShell::Wsl,
+        _ => WindowsShell::Other,
+    }
+}
+
+/// PowerShell's `-EncodedCommand` argument: base64 of the UTF-16LE text.
+fn encoded_command(script: &str) -> String {
+    let bytes: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// The arguments for a local shell on Windows, with the integration loaded
+/// unless `integration` is false.
+pub fn windows_args(shell: &str, integration: bool) -> Vec<String> {
+    match windows_shell_kind(shell) {
+        WindowsShell::PowerShell if integration => vec![
+            "-NoLogo".into(),
+            "-NoExit".into(),
+            "-EncodedCommand".into(),
+            encoded_command(POWERSHELL),
+        ],
+        WindowsShell::PowerShell => vec!["-NoLogo".into()],
+        // Start WSL in the Linux home folder, like a new Ubuntu tab would.
+        WindowsShell::Wsl => vec!["--cd".into(), "~".into()],
+        WindowsShell::Cmd | WindowsShell::Other => vec![],
+    }
+}
+
+/// cmd.exe's prompt with the current folder reported first (OSC 7, ended by
+/// ESC \ since PROMPT has no code for BEL). `current` is the user's PROMPT.
+pub fn cmd_prompt(current: Option<&str>) -> String {
+    let rest = current.filter(|p| !p.is_empty()).unwrap_or("$P$G");
+    format!("$E]7;file://localhost/$P$E\\{rest}")
+}
+
+/// Set up a local Windows shell: its arguments and, for cmd, its prompt.
+pub fn apply_windows(cmd: &mut CommandBuilder, shell: &str) {
+    let integration = !opted_out();
+    for arg in windows_args(shell, integration) {
+        cmd.arg(arg);
+    }
+    if integration && windows_shell_kind(shell) == WindowsShell::Cmd {
+        let current = std::env::var("PROMPT").ok();
+        cmd.env("PROMPT", cmd_prompt(current.as_deref()));
+    }
+    if integration {
+        for var in OPT_OUT_VARS {
+            cmd.env(var, "1");
+        }
+    }
+}
+
 /// The command ssh runs on the remote host to start the user's login shell
 /// with integration (RKTTY-32).
 ///
@@ -112,6 +185,58 @@ pub fn remote_command() -> String {
 mod tests {
     use super::*;
     use std::process::Command;
+
+    #[test]
+    fn windows_shell_kinds() {
+        use WindowsShell::*;
+        assert_eq!(windows_shell_kind(r"C:\Program Files\PowerShell\7\pwsh.exe"), PowerShell);
+        assert_eq!(windows_shell_kind(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"), PowerShell);
+        assert_eq!(windows_shell_kind(r"C:\WINDOWS\system32\CMD.EXE"), Cmd);
+        assert_eq!(windows_shell_kind("wsl.exe"), Wsl);
+        assert_eq!(windows_shell_kind(r"C:\msys64\usr\bin\bash.exe"), Other);
+    }
+
+    #[test]
+    fn powershell_gets_the_encoded_script() {
+        let args = windows_args("pwsh.exe", true);
+        assert_eq!(args[..3], ["-NoLogo", "-NoExit", "-EncodedCommand"]);
+        let bytes = base64::engine::general_purpose::STANDARD.decode(&args[3]).unwrap();
+        let units: Vec<u16> = bytes.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(String::from_utf16(&units).unwrap(), POWERSHELL);
+        // Well under Windows' 32,767-character command line limit.
+        assert!(args[3].len() < 16_000, "{}", args[3].len());
+        assert_eq!(windows_args("pwsh.exe", false), ["-NoLogo"]);
+        assert_eq!(windows_args("cmd.exe", true), Vec::<String>::new());
+    }
+
+    #[test]
+    fn cmd_prompt_reports_the_folder_first() {
+        assert_eq!(cmd_prompt(None), "$E]7;file://localhost/$P$E\\$P$G");
+        assert_eq!(cmd_prompt(Some("$T $P$G")), "$E]7;file://localhost/$P$E\\$T $P$G");
+    }
+
+    /// Run the PowerShell integration non-interactively and call its prompt:
+    /// it must parse in both PowerShell 7 and Windows PowerShell 5.1 and
+    /// report the folder.
+    #[cfg(windows)]
+    #[test]
+    fn powershell_prompt_reports_the_folder() {
+        for shell in ["powershell.exe", "pwsh.exe"] {
+            let script = format!("{POWERSHELL}\nprompt");
+            let Ok(out) = Command::new(shell)
+                .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded_command(&script)])
+                .current_dir(std::env::temp_dir())
+                .output()
+            else {
+                continue; // that PowerShell isn't installed
+            };
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success() && stderr.trim().is_empty(), "{shell}: {stderr}");
+            assert!(stdout.contains("\x1b]7;file://"), "{shell}: {stdout:?}");
+            assert!(stdout.contains(":/"), "{shell}: {stdout:?}");
+        }
+    }
 
     #[test]
     fn detects_zsh() {

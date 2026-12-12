@@ -12,7 +12,8 @@
 //! the OSC 133 markers the heartbeat depends on, and keeps its own scrollback.
 //!
 //! tmux must be installed by the user (`brew install tmux`); without it
-//! sessions simply run on a plain PTY as before.
+//! sessions simply run on a plain PTY as before. Windows has no tmux, so
+//! there sessions always run on a plain PTY.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -45,6 +46,11 @@ set -g remain-on-exit off
 /// Where tmux lives. Apps started from Finder get a short PATH without
 /// Homebrew, so the usual install folders are checked too.
 pub fn find() -> Option<PathBuf> {
+    // There's no native tmux on Windows (RKTTY-10): sessions there run on a
+    // plain ConPTY and restart, with their saved scrollback, on relaunch.
+    if cfg!(windows) {
+        return None;
+    }
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
@@ -206,6 +212,7 @@ pub struct Control {
     name: String,
     /// The pane's terminal device (/dev/ttys012), found on first use; the
     /// heartbeat reads its input mode from it.
+    #[cfg_attr(not(unix), allow(dead_code))]
     tty: Mutex<Option<String>>,
 }
 
@@ -305,6 +312,7 @@ impl Control {
     }
 
     /// The pane's terminal device, looked up once.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub fn tty(&self) -> Option<String> {
         let mut tty = self.tty.lock().unwrap_or_else(|e| e.into_inner());
         if tty.is_none() {

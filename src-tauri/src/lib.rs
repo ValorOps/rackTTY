@@ -1,5 +1,6 @@
 mod hosts;
 mod keep_awake;
+mod platform;
 mod probe;
 mod scrollback;
 mod pty;
@@ -27,6 +28,7 @@ fn pty_spawn(
     app: AppHandle,
     state: State<PtyState>,
     target: Option<pty::SshTarget>,
+    shell: Option<String>,
     cwd: Option<String>,
     persist: Option<String>,
     restore: Option<String>,
@@ -44,6 +46,7 @@ fn pty_spawn(
         app,
         id,
         target.as_ref(),
+        shell.as_deref(),
         cwd.as_deref(),
         persist.as_deref(),
         restore.as_deref(),
@@ -173,11 +176,28 @@ fn keep_awake(state: State<KeepAwake>, on: bool) -> Result<(), String> {
     state.set(on).map_err(|e| e.to_string())
 }
 
-/// The local shell's name ("zsh"), shown in a pane's title while it idles.
+/// The local shell's name ("zsh", "pwsh"), shown in a pane's title while it
+/// idles. `shell` is the Windows choice from Settings (see `pty::user_shell`).
 #[tauri::command]
-fn shell_name() -> String {
-    pty::shell_name(&pty::user_shell())
+fn shell_name(shell: Option<String>) -> String {
+    pty::shell_name(&pty::user_shell(shell.as_deref()))
 }
+
+/// The shells Settings > Terminal offers (Windows): which are installed.
+#[tauri::command]
+async fn local_shells() -> Vec<pty::ShellChoice> {
+    pty::shell_choices()
+}
+
+/// What's behind the window: "vibrancy" (macOS), "mica" (Windows 11) or
+/// "none". The frontend makes the sidebar see-through when it isn't "none".
+#[tauri::command]
+fn window_backdrop(backdrop: State<Backdrop>) -> &'static str {
+    backdrop.0
+}
+
+/// Set once at startup, when the main window's backdrop is applied.
+struct Backdrop(&'static str);
 
 /// A folder from a pane (its shell's OSC 7 path): must be an absolute path
 /// to a folder that exists, so nothing else gets opened.
@@ -192,57 +212,19 @@ fn checked_folder(path: &str) -> Result<std::path::PathBuf, String> {
     Ok(p)
 }
 
-/// Open a pane's folder in Finder.
+/// Open a pane's folder in Finder or File Explorer.
 #[tauri::command]
 fn reveal_folder(path: String) -> Result<(), String> {
     let p = checked_folder(&path)?;
-    #[cfg(target_os = "macos")]
-    let opener = "open";
-    #[cfg(not(target_os = "macos"))]
-    let opener = "xdg-open";
-    std::process::Command::new(opener)
-        .arg(p)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    platform::open(&p.to_string_lossy())
 }
 
-/// Show Finder's Get Info window for a pane's folder. The path goes to the
-/// script as an argument, never into the script text.
+/// Show Finder's Get Info window (macOS) or the Properties dialog (Windows)
+/// for a pane's folder.
 #[tauri::command]
 fn folder_info(path: String) -> Result<(), String> {
     let p = checked_folder(&path)?;
-    #[cfg(target_os = "macos")]
-    {
-        let out = std::process::Command::new("osascript")
-            .args([
-                "-e",
-                "on run argv",
-                "-e",
-                "tell application \"Finder\"",
-                "-e",
-                "open information window of (POSIX file (item 1 of argv) as alias)",
-                "-e",
-                "activate",
-                "-e",
-                "end tell",
-                "-e",
-                "end run",
-            ])
-            .arg(p)
-            .output()
-            .map_err(|e| e.to_string())?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = p;
-        Err("Get Info is only available on macOS so far.".into())
-    }
+    platform::show_info(&p)
 }
 
 /// The Settings window (gear or Cmd+,): its own window, so it can sit beside
@@ -280,15 +262,7 @@ fn section_anchor(section: Option<&str>) -> Option<&str> {
 #[tauri::command]
 fn open_issue_page() -> Result<(), String> {
     const URL: &str = "https://github.com/ValorOps/Vormux/issues/new";
-    #[cfg(target_os = "macos")]
-    let opener = "open";
-    #[cfg(not(target_os = "macos"))]
-    let opener = "xdg-open";
-    std::process::Command::new(opener)
-        .arg(URL)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    platform::open(URL)
 }
 
 // Shared entry point. `main.rs` calls `run()` on desktop; keeping the app in
@@ -296,11 +270,17 @@ fn open_issue_page() -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // macOS notifications for sessions that need you (RKTTY-33).
+        // Notifications for sessions that need you (RKTTY-33).
         .plugin(tauri_plugin_notification::init())
         // Register app-wide state; any command can ask for it via State<PtyState>.
         .manage(PtyState::default())
         .manage(KeepAwake::default())
+        // The see-through backdrop behind the sidebar (vibrancy or Mica).
+        .setup(|app| {
+            let backdrop = app.get_webview_window("main").map_or("none", |w| platform::backdrop(&w));
+            app.manage(Backdrop(backdrop));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             pty_spawn,
             pty_write,
@@ -318,6 +298,8 @@ pub fn run() {
             ssh_config_hosts,
             keep_awake,
             shell_name,
+            local_shells,
+            window_backdrop,
             open_issue_page,
             open_settings,
             reveal_folder,
@@ -365,7 +347,8 @@ mod tests {
 
     #[test]
     fn folders_must_be_absolute_and_exist() {
-        assert!(checked_folder("/").is_ok());
+        let tmp = std::env::temp_dir();
+        assert!(checked_folder(tmp.to_str().unwrap()).is_ok());
         assert!(checked_folder("relative/path").is_err());
         assert!(checked_folder("/no/such/folder/racktty-test").is_err());
         // A file is not a folder.
