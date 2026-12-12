@@ -4,7 +4,7 @@
 
 # Vormux
 
-**A host-first terminal for sysadmins and MSP techs.** Your hosts and local workspaces live in a sidebar, every session keeps running in the background, and each one shows a live heartbeat, so a command that hangs on one host is visible while you work on another.
+**A host-first terminal for sysadmins and netadmins and devs alike.** Your hosts and local workspaces live in a sidebar, every session keeps running in the background, and each one shows a live heartbeat, so a command that hangs on one host is visible while you work on another.
 
 Vormux was called rackTTY until December 2026. The repository and the app's internal identifier (`com.valorops.racktty`) keep the old name so existing hosts, settings and layouts carry over.
 
