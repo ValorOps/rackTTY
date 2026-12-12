@@ -441,6 +441,11 @@ export class SettingsPanel {
 
   private about(b: HTMLElement): void {
     const g = group(b, "Vormux");
+    const what = document.createElement("p");
+    what.className = "settings-note about-what";
+    what.textContent =
+      "A host-first terminal for sysadmins and MSP techs. Every session keeps running in the background and shows a live heartbeat, so a command that hangs on one host is visible while you work on another. Formerly rackTTY.";
+    g.append(what);
     const version = document.createElement("span");
     version.className = "settings-value";
     version.textContent = "…";
@@ -462,7 +467,7 @@ export class SettingsPanel {
     const p = document.createElement("p");
     p.className = "settings-note";
     p.textContent =
-      "Themes: Dracula, Nord, Catppuccin, Tokyo Night, Gruvbox, Solarized, One Dark and Rosé Pine, used under the MIT license (see THIRD-PARTY-NOTICES.md).";
+      "Built with Tauri, xterm.js and portable-pty. Themes: Dracula, Nord, Catppuccin, Tokyo Night, Gruvbox, Solarized, One Dark and Rosé Pine, used under the MIT license (see THIRD-PARTY-NOTICES.md).";
     c.append(p);
   }
 }
