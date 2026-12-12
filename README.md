@@ -6,8 +6,6 @@
 
 **A host-first terminal for sysadmins and netadmins and devs alike.** Your hosts and local workspaces live in a sidebar, every session keeps running in the background, and each one shows a live heartbeat, so a command that hangs on one host is visible while you work on another.
 
-Vormux was called rackTTY until December 2026. The repository and the app's internal identifier (`com.valorops.racktty`) keep the old name so existing hosts, settings and layouts carry over.
-
 ![Rack view: four live sessions as tiles on one board, one of them glowing amber](docs/rack-view.png)
 
 ## What it does
@@ -206,7 +204,7 @@ These are the defaults. All but the tool keys can be changed in Settings under S
 
 ## Where your data lives
 
-Everything stays on your Mac. Vormux stores no passwords or keys and has no telemetry or accounts.
+Everything stays on your Mac, in folders named after the app's identifier, `com.valorops.racktty`. Vormux stores no passwords or keys and has no telemetry or accounts.
 
 | What | Where |
 | --- | --- |

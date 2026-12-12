@@ -12,7 +12,7 @@ import { BUILT_IN, Theme, allThemes, importedThemes, parseThemeFile, saveImporte
 
 type Section = { id: string; title: string; build: (body: HTMLElement) => void };
 
-const ISSUES_URL = "https://github.com/ValorOps/rackTTY/issues/new";
+const ISSUES_URL = "https://github.com/ValorOps/Vormux/issues/new";
 
 export class SettingsPanel {
   private nav = document.createElement("nav");
@@ -444,7 +444,7 @@ export class SettingsPanel {
     const what = document.createElement("p");
     what.className = "settings-note about-what";
     what.textContent =
-      "A host-first terminal for sysadmins and MSP techs. Every session keeps running in the background and shows a live heartbeat, so a command that hangs on one host is visible while you work on another. Formerly rackTTY.";
+      "A host-first terminal for sysadmins and netadmins and devs alike. Every session keeps running in the background and shows a live heartbeat, so a command that hangs on one host is visible while you work on another.";
     g.append(what);
     const version = document.createElement("span");
     version.className = "settings-value";

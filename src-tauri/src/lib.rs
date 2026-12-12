@@ -279,7 +279,7 @@ fn section_anchor(section: Option<&str>) -> Option<&str> {
 /// The URL is fixed here, so the frontend can't open anything else.
 #[tauri::command]
 fn open_issue_page() -> Result<(), String> {
-    const URL: &str = "https://github.com/ValorOps/rackTTY/issues/new";
+    const URL: &str = "https://github.com/ValorOps/Vormux/issues/new";
     #[cfg(target_os = "macos")]
     let opener = "open";
     #[cfg(not(target_os = "macos"))]
