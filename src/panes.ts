@@ -178,6 +178,11 @@ export class PaneView {
   }
 }
 
+/** The tiles as saved between launches: each pane by its workspace's key. */
+export type SavedTile =
+  | { ws: string | null }
+  | { dir: "row" | "column"; ratio: number; a: SavedTile; b: SavedTile };
+
 type Node =
   | { kind: "leaf"; pane: PaneView }
   | { kind: "split"; dir: "row" | "column"; a: Node; b: Node; ratio: number };
@@ -210,12 +215,19 @@ export class Tiles {
     return out;
   }
 
+  /** The tree with each pane as its workspace's key, for saving. */
+  save(): SavedTile {
+    const walk = (n: Node): SavedTile =>
+      n.kind === "leaf" ? { ws: n.pane.ws?.key ?? null } : { dir: n.dir, ratio: n.ratio, a: walk(n.a), b: walk(n.b) };
+    return walk(this.root);
+  }
+
   /** Put `added` beside `target`: to its right or below it. */
-  split(target: PaneView, added: PaneView, dir: SplitDir): void {
+  split(target: PaneView, added: PaneView, dir: SplitDir, ratio = 0.5): void {
     const replace = (n: Node): Node => {
       if (n.kind === "leaf") {
         if (n.pane !== target) return n;
-        return { kind: "split", dir: dir === "right" ? "row" : "column", a: n, b: { kind: "leaf", pane: added }, ratio: 0.5 };
+        return { kind: "split", dir: dir === "right" ? "row" : "column", a: n, b: { kind: "leaf", pane: added }, ratio };
       }
       return { ...n, a: replace(n.a), b: replace(n.b) };
     };
@@ -281,11 +293,14 @@ export class Tiles {
     };
     this.host.replaceChildren(build(this.root));
     this.host.classList.toggle("single", this.root.kind === "leaf");
-    // Panes along the top edge act as the window's title bar.
+    // Panes along the top edge act as the window's title bar. The top-left
+    // one makes room for the window buttons while the sidebar is collapsed.
     requestAnimationFrame(() => {
-      const top = this.host.getBoundingClientRect().top;
+      const { top, left } = this.host.getBoundingClientRect();
       for (const p of this.panes()) {
-        const atTop = Math.abs(p.el.getBoundingClientRect().top - top) < 2;
+        const r = p.el.getBoundingClientRect();
+        const atTop = Math.abs(r.top - top) < 2;
+        p.el.classList.toggle("top-left", atTop && Math.abs(r.left - left) < 2);
         for (const el of [p.header, ...p.header.querySelectorAll("span:not(.pane-buttons)")]) {
           el.toggleAttribute("data-tauri-drag-region", atTop);
         }

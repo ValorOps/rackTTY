@@ -1026,3 +1026,23 @@ dialog select {
     animation: none !important;
   }
 }
+
+/* ---- collapsible sidebar (⌃⌘S) ---- */
+
+#sidebar-toggle {
+  position: fixed;
+  /* Right of the window buttons, centered on the title bar. */
+  top: calc((var(--titlebar-height) - 24px) / 2);
+  left: 78px;
+  z-index: 40;
+}
+body.sidebar-collapsed #sidebar {
+  display: none;
+}
+body.sidebar-collapsed #workspace {
+  left: 0;
+}
+/* The top-left pane's title clears the window buttons and the toggle. */
+body.sidebar-collapsed .pane-view.top-left:not(.floating) .pane-head {
+  padding-left: 112px;
+}
