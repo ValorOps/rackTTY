@@ -1069,22 +1069,12 @@ body.no-glow .host {
   box-shadow: none !important;
 }
 
-#settings-dialog {
-  width: min(760px, calc(100vw - 80px));
-  height: min(540px, calc(100vh - 80px));
-  padding: 0;
-  border: 1px solid rgb(var(--fg-rgb) / 0.12);
-  border-radius: 12px;
+/* The Settings window (settings.html). */
+.settings-root {
+  display: flex;
+  height: 100vh;
   background: var(--panel);
   color: var(--text);
-  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
-  overflow: hidden;
-}
-#settings-dialog[open] {
-  display: flex;
-}
-#settings-dialog::backdrop {
-  background: rgb(0 0 0 / 0.3);
 }
 .settings-nav {
   flex: none;
@@ -1094,6 +1084,8 @@ body.no-glow .host {
   gap: 2px;
   padding: 14px 8px 10px;
   background: var(--titlebar);
+  user-select: none;
+  -webkit-user-select: none;
   border-right: 1px solid var(--border);
 }
 .settings-nav .spacer {
@@ -1105,8 +1097,11 @@ body.no-glow .host {
   font-weight: 600;
   color: var(--muted);
 }
-.settings-tab,
-.settings-close {
+/* Room for the window buttons on the Mac. */
+html.mac .settings-nav {
+  padding-top: 40px;
+}
+.settings-tab {
   text-align: left;
   padding: 6px 10px;
   border: 0;
@@ -1122,13 +1117,6 @@ body.no-glow .host {
 .settings-tab.active {
   background: var(--accent);
   color: #fff;
-}
-.settings-close {
-  text-align: center;
-  background: rgb(var(--fg-rgb) / 0.08);
-}
-.settings-close:hover {
-  background: rgb(var(--fg-rgb) / 0.14);
 }
 .settings-body {
   flex: 1;
@@ -1147,7 +1135,7 @@ body.no-glow .host {
   border-radius: 8px;
   background: rgb(var(--fg-rgb) / 0.03);
 }
-#settings-dialog .settings-row {
+.settings-root .settings-row {
   flex-direction: row;
   margin: 0;
   font-size: 13px;
@@ -1176,9 +1164,9 @@ body.no-glow .host {
   color: var(--muted);
   font-size: 11px;
 }
-#settings-dialog .settings-row select,
-#settings-dialog .settings-row input[type="text"],
-#settings-dialog .settings-number input,
+.settings-root .settings-row select,
+.settings-root .settings-row input[type="text"],
+.settings-root .settings-number input,
 .settings-button {
   font: inherit;
   color: var(--text);

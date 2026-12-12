@@ -168,6 +168,21 @@
     folder_info({ path }) {
       log.infoFor = path;
     },
+    open_settings({ section }) {
+      // The app opens a native window; here a popup stands in (and is reused).
+      if (log.settingsWindow && !log.settingsWindow.closed) return log.settingsWindow.focus();
+      log.settingsWindow = window.open(`/settings.html${section ? `#${section}` : ""}`, "racktty-settings", "popup,width=780,height=560");
+    },
+    "plugin:window|set_focus"() {
+      log.focused = (log.focused ?? 0) + 1;
+    },
+    "plugin:window|close"() {
+      window.close();
+    },
+    // Windows talk over a BroadcastChannel in tests; Tauri events are no-ops.
+    "plugin:event|listen": () => nextCb++,
+    "plugin:event|emit"() {},
+    "plugin:event|unlisten"() {},
     "plugin:window|set_theme"({ value }) {
       log.windowTheme = value;
     },

@@ -1,10 +1,12 @@
-// The Settings window: a list of sections on the left, grouped rows on the
-// right (like System Settings). Every control writes straight to the
-// settings, which apply at once; there's no Save button.
+// The Settings window's content: a list of sections on the left, grouped
+// rows on the right (like System Settings). It runs in its own window
+// (settings.html, see settings-window.ts) so it can sit beside the main
+// window. Every control writes straight to the settings, which apply at once
+// in both windows; there's no Save button.
 
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
-import { ACCENTS, FONTS, Settings, activeTheme, setSetting, settings, settingsRefresh } from "./settings";
+import { ACCENTS, FONTS, Settings, activeTheme, setSetting, settings, settingsRefresh, shareSettings } from "./settings";
 import { BUILT_IN, Theme, allThemes, importedThemes, parseThemeFile, saveImported } from "./themes";
 
 type Section = { id: string; title: string; build: (body: HTMLElement) => void };
@@ -23,23 +25,21 @@ const SHORTCUTS: [string, string][] = [
 
 const ISSUES_URL = "https://github.com/ValorOps/rackTTY/issues/new";
 
-export class SettingsDialog {
-  private dialog = document.createElement("dialog");
+export class SettingsPanel {
   private nav = document.createElement("nav");
   private body = document.createElement("div");
   private current = "appearance";
   private sections: Section[];
 
-  constructor(private hooks: { importHosts: () => void }) {
-    this.dialog.id = "settings-dialog";
+  constructor(
+    root: HTMLElement,
+    private hooks: { importHosts: () => void },
+  ) {
     this.nav.className = "settings-nav";
+    // The left column drags the window, like a title bar.
+    this.nav.setAttribute("data-tauri-drag-region", "");
     this.body.className = "settings-body";
-    this.dialog.append(this.nav, this.body);
-    document.body.append(this.dialog);
-    // Click on the backdrop closes it.
-    this.dialog.addEventListener("mousedown", (e) => {
-      if (e.target === this.dialog) this.dialog.close();
-    });
+    root.append(this.nav, this.body);
     this.sections = [
       { id: "appearance", title: "Appearance", build: (b) => this.appearance(b) },
       { id: "terminal", title: "Terminal", build: (b) => this.terminal(b) },
@@ -51,23 +51,16 @@ export class SettingsDialog {
     ];
   }
 
-  get isOpen(): boolean {
-    return this.dialog.open;
-  }
-
-  open(section?: string): void {
-    if (section) this.current = section;
+  /** Show a section (or the current one). */
+  show(section?: string): void {
+    if (section && this.sections.some((s) => s.id === section)) this.current = section;
     this.render();
-    if (!this.dialog.open) this.dialog.showModal();
-  }
-
-  close(): void {
-    this.dialog.close();
   }
 
   private render(): void {
     const head = document.createElement("div");
     head.className = "settings-title";
+    head.setAttribute("data-tauri-drag-region", "");
     head.textContent = "Settings";
     this.nav.replaceChildren(head);
     for (const s of this.sections) {
@@ -83,12 +76,6 @@ export class SettingsDialog {
       });
       this.nav.append(b);
     }
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "settings-close";
-    close.textContent = "Done";
-    close.addEventListener("click", () => this.dialog.close());
-    this.nav.append(Object.assign(document.createElement("span"), { className: "spacer" }), close);
     const scroll = this.body.scrollTop;
     this.body.replaceChildren();
     this.sections.find((s) => s.id === this.current)?.build(this.body);
@@ -195,6 +182,7 @@ export class SettingsDialog {
           if (settings[k] === th.id) setSetting(k, k === "lightTheme" ? "catppuccin-latte" : BUILT_IN[0].id);
         }
         settingsRefresh();
+        shareSettings();
         this.render();
       });
       card.append(x);
@@ -280,11 +268,8 @@ export class SettingsDialog {
     i.append(
       row(
         "Import from ~/.ssh/config",
-        "Pick hosts from your ssh config",
-        button("Import…", () => {
-          this.dialog.close();
-          this.hooks.importHosts();
-        }),
+        "Pick hosts from your ssh config, in the main window",
+        button("Import…", () => this.hooks.importHosts()),
       ),
     );
   }

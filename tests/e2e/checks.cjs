@@ -367,45 +367,86 @@ module.exports["reopens the last layout after a restart"] = async (page) => {
   assert.ok(await page.locator("#float").isHidden());
 };
 
-module.exports["settings open from the gear and change the theme"] = async (page) => {
-  await page.locator("#settings-btn").click();
-  await page.locator("#settings-dialog[open]").waitFor();
-  // Dracula: the window and the terminals pick up its colors.
-  await page.locator('.theme-card[data-theme="dracula"]').click();
-  const bg = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
-  assert.equal(await bg(), "#282a36");
+/** Open the Settings window (a popup in tests) from the gear or ⌘,. */
+async function openSettings(page, how = "gear") {
+  const popup = page.waitForEvent("popup");
+  if (how === "key") await page.keyboard.press("Meta+Comma");
+  else await page.locator("#settings-btn").click();
+  const s = await popup;
+  await s.locator(".settings-body .settings-group").first().waitFor();
+  return s;
+}
+/** Wait until a CSS variable on the page's root has a value. */
+async function cssVar(page, name, value) {
+  await page.waitForFunction(([n, v]) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() === v, [name, value]);
+}
+async function closeSettings(s) {
+  const closed = s.waitForEvent("close");
+  // Only keydown: the window is gone before a keyup could land.
+  await s.keyboard.down("Escape");
+  await closed;
+}
+
+module.exports["settings open in their own window and change the theme"] = async (page) => {
+  const s = await openSettings(page);
+  // The main window keeps no settings sheet of its own.
+  assert.equal(await page.locator(".settings-root").count(), 0);
+  // Dracula: the main window, its terminals and the Settings window pick up its colors.
+  await s.locator('.theme-card[data-theme="dracula"]').click();
+  await cssVar(page, "--bg", "#282a36");
+  await cssVar(s, "--bg", "#282a36");
   await page.waitForFunction(() => window.__mock.windowTheme === "dark");
   // A light theme flips the window to light.
-  await page.locator('.theme-card[data-theme="catppuccin-latte"]').click();
-  assert.equal(await bg(), "#eff1f5");
-  assert.ok(await page.evaluate(() => document.documentElement.classList.contains("light")));
+  await s.locator('.theme-card[data-theme="catppuccin-latte"]').click();
+  await cssVar(page, "--bg", "#eff1f5");
+  await page.waitForFunction(() => document.documentElement.classList.contains("light"));
   await page.waitForFunction(() => window.__mock.windowTheme === "light");
   // Follow macOS shows a light and a dark pick instead of the grid.
-  await page.locator(".settings-row", { hasText: "Follow macOS" }).locator("input").check();
-  assert.equal(await page.locator(".theme-grid").count(), 0);
-  assert.equal(await page.locator(".settings-body select").count(), 3); // light, dark, accent
-  // Kept after a restart.
-  await page.locator(".settings-close").click();
+  await s.locator(".settings-row", { hasText: "Follow macOS" }).locator("input").check();
+  assert.equal(await s.locator(".theme-grid").count(), 0);
+  assert.equal(await s.locator(".settings-body select").count(), 3); // light, dark, accent
+  // The gear again brings the same window forward instead of a second one.
+  await page.locator("#settings-btn").click();
+  await page.waitForTimeout(200);
+  assert.equal(page.context().pages().length, 2);
+  // Esc closes it. Kept after a restart.
+  await closeSettings(s);
+  await page.waitForTimeout(100);
   await page.reload();
   await page.waitForTimeout(300);
-  await page.keyboard.press("Meta+Comma");
-  await page.locator("#settings-dialog[open]").waitFor();
-  assert.ok(await page.locator(".settings-row", { hasText: "Follow macOS" }).locator("input").isChecked());
+  const again = await openSettings(page, "key");
+  assert.ok(await again.locator(".settings-row", { hasText: "Follow macOS" }).locator("input").isChecked());
+};
+
+module.exports["settings window follows changes and imports hosts in the main window"] = async (page) => {
+  const s = await openSettings(page);
+  await s.locator(".settings-tab", { hasText: "Remote Hosts" }).click();
+  await s.locator(".settings-row", { hasText: "Import from ~/.ssh/config" }).locator("button").click();
+  // The host list opens in the main window, which comes to the front.
+  await page.locator("#import-dialog[open]").waitFor();
+  await page.waitForFunction(() => window.__mock.focused >= 1);
+  // A change saved by the main window (as another window would) shows up in Settings.
+  await page.evaluate(() => {
+    const st = JSON.parse(localStorage.getItem("racktty.settings") ?? "{}");
+    new BroadcastChannel("racktty").postMessage({ from: "other", seq: 1, msg: { type: "settings", settings: { ...st, fontSize: 18 }, imported: [] } });
+  });
+  await s.locator(".settings-tab", { hasText: "Terminal" }).click();
+  await s.waitForFunction(() => [...document.querySelectorAll(".settings-row")].find((r) => r.textContent.includes("Size")).querySelector("input").value === "18");
 };
 
 module.exports["terminal settings apply to open terminals"] = async (page) => {
   await page.waitForTimeout(200);
   const size = () => page.locator(".pane-view.focused .xterm-rows").evaluate((el) => getComputedStyle(el).fontSize);
   assert.equal(await size(), "13px");
-  await page.keyboard.press("Meta+Comma");
-  await page.locator(".settings-tab", { hasText: "Terminal" }).click();
-  const input = page.locator(".settings-row", { hasText: "Size" }).locator("input");
+  const s = await openSettings(page, "key");
+  await s.locator(".settings-tab", { hasText: "Terminal" }).click();
+  const input = s.locator(".settings-row", { hasText: "Size" }).locator("input");
   await input.fill("16");
   await input.press("Enter");
   await input.blur();
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".pane-view.focused .xterm-rows")).fontSize === "16px");
   // New terminals get it too.
-  await page.locator(".settings-close").click();
+  await closeSettings(s);
   await page.keyboard.press("Meta+d");
   await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
   await page.waitForFunction(() => getComputedStyle(document.querySelector(".pane-view.focused .xterm-rows")).fontSize === "16px");
@@ -420,20 +461,21 @@ module.exports["imports a Ghostty theme file"] = async (page) => {
     "selection-background = 2a3440",
     ...Array.from({ length: 16 }, (_, i) => `palette = ${i}=#${(0x202020 + i * 0x0a0a0a).toString(16)}`),
   ].join("\n");
-  await page.keyboard.press("Meta+Comma");
-  const chooser = page.waitForEvent("filechooser");
-  await page.locator(".settings-row", { hasText: "Import a theme" }).locator("button").click();
+  const s = await openSettings(page, "key");
+  const chooser = s.waitForEvent("filechooser");
+  await s.locator(".settings-row", { hasText: "Import a theme" }).locator("button").click();
   await (await chooser).setFiles({ name: "Harbor.conf", mimeType: "text/plain", buffer: Buffer.from(ghostty) });
-  await page.locator(".theme-card.active", { hasText: "Harbor" }).waitFor();
-  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()), "#101820");
+  await s.locator(".theme-card.active", { hasText: "Harbor" }).waitFor();
+  await cssVar(page, "--bg", "#101820");
 };
 
 module.exports["reopen and new-shell folder settings"] = async (page) => {
-  await page.keyboard.press("Meta+Comma");
-  await page.locator(".settings-tab", { hasText: "Workspaces" }).click();
-  await page.locator(".settings-row", { hasText: "New shells start in" }).locator("select").selectOption("current");
-  await page.locator(".settings-row", { hasText: "Reopen where you left off" }).locator("input").uncheck();
-  await page.locator(".settings-close").click();
+  const s = await openSettings(page, "key");
+  await s.locator(".settings-tab", { hasText: "Workspaces" }).click();
+  await s.locator(".settings-row", { hasText: "New shells start in" }).locator("select").selectOption("current");
+  await s.locator(".settings-row", { hasText: "Reopen where you left off" }).locator("input").uncheck();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("racktty.settings")).reopenLast === false);
+  await closeSettings(s);
   await enter(page, "cd /Users/dillan/claude/rackTTY");
   await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "rackTTY");
   await page.keyboard.press("Meta+d");
@@ -472,8 +514,7 @@ module.exports["finder and get info from the pane title bar"] = async (page) => 
 };
 
 module.exports["design themes bring their own accent"] = async (page) => {
-  await page.keyboard.press("Meta+Comma");
-  const v = (name) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+  const s = await openSettings(page, "key");
   for (const [id, accent, bg] of [
     ["midnight", "#57c1ff", "#07080a"],
     ["ember", "#e8a065", "#2b2622"],
@@ -481,13 +522,13 @@ module.exports["design themes bring their own accent"] = async (page) => {
     ["void", "#00d992", "#101010"],
     ["paper", "#007aff", "#fdfcfc"],
   ]) {
-    await page.locator(`.theme-card[data-theme="${id}"]`).click();
-    assert.equal(await v("--accent"), accent);
-    assert.equal(await v("--bg"), bg);
+    await s.locator(`.theme-card[data-theme="${id}"]`).click();
+    await cssVar(page, "--accent", accent);
+    await cssVar(page, "--bg", bg);
   }
   // A macOS accent still overrides it.
-  await page.locator(".settings-row", { hasText: "Accent color" }).locator("select").selectOption("pink");
-  assert.equal(await v("--accent"), "#ff2d55"); // Paper Mono is light
+  await s.locator(".settings-row", { hasText: "Accent color" }).locator("select").selectOption("pink");
+  await cssVar(page, "--accent", "#ff2d55"); // Paper Mono is light
 };
 
 module.exports.helpers = { type, enter, entry, screen };

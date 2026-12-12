@@ -24,9 +24,11 @@ async function main() {
       if (typeof fn !== "function") continue;
       if (only && !name.includes(only)) continue;
       const page = await browser.newPage({ viewport: { width: 1000, height: 640 } });
-      await page.addInitScript({ path: path.join(__dirname, "mock-tauri.js") });
+      // On the context, so the Settings window (a popup here) gets it too.
+      await page.context().addInitScript({ path: path.join(__dirname, "mock-tauri.js") });
       const errors = [];
       page.on("pageerror", (e) => errors.push(String(e)));
+      page.context().on("page", (p) => p.on("pageerror", (e) => errors.push(`settings window: ${e}`)));
       await page.goto(`http://localhost:${PORT}/`);
       await page.waitForSelector(".term:not([hidden]) .xterm");
       try {

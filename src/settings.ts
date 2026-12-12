@@ -4,7 +4,8 @@
 // limits apply on the next tick, and so on.
 
 import type { ITheme } from "@xterm/xterm";
-import { Theme, themeById, uiVars } from "./themes";
+import { Theme, importedThemes, saveImported, themeById, uiVars } from "./themes";
+import { send } from "./settings-sync";
 
 export type CursorStyle = "block" | "bar" | "underline";
 
@@ -89,15 +90,18 @@ export const FONTS = ["SF Mono", "Menlo", "Monaco", "JetBrains Mono", "Fira Code
 
 const KEY = "racktty.settings";
 
+/** Copy the known keys of `from` into `out`, skipping values of the wrong type. */
+function merge(out: Settings, from: Partial<Settings>): Settings {
+  for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) {
+    // Keep only values of the right type, so an old or damaged entry can't break anything.
+    if (from[k] !== undefined && typeof from[k] === typeof DEFAULTS[k]) (out as unknown as Record<string, unknown>)[k] = from[k];
+  }
+  return out;
+}
+
 function load(): Settings {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
-    const out = { ...DEFAULTS };
-    for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) {
-      // Keep only values of the right type, so an old or damaged entry can't break anything.
-      if (saved[k] !== undefined && typeof saved[k] === typeof DEFAULTS[k]) (out as Record<string, unknown>)[k] = saved[k];
-    }
-    return out;
+    return merge({ ...DEFAULTS }, JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>);
   } catch {
     return { ...DEFAULTS };
   }
@@ -117,6 +121,20 @@ export function setSetting<K extends keyof Settings>(key: K, value: Settings[K])
   settings[key] = value;
   localStorage.setItem(KEY, JSON.stringify(settings));
   for (const fn of listeners) fn(key);
+  shareSettings();
+}
+
+/** Send the settings (and imported themes) to the other window. */
+export function shareSettings(): void {
+  send({ type: "settings", settings: { ...settings }, imported: importedThemes() });
+}
+
+/** Take on settings changed in the other window. */
+export function adoptSettings(next: Partial<Settings>, imported: Theme[]): void {
+  if (JSON.stringify(imported) !== JSON.stringify(importedThemes())) saveImported(imported);
+  merge(settings, next);
+  localStorage.setItem(KEY, JSON.stringify(settings));
+  settingsRefresh();
 }
 
 /** Tell listeners to re-apply everything (macOS switched light/dark, a theme was imported). */

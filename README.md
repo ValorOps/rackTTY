@@ -106,7 +106,7 @@ Hover a pane's title bar for two more buttons. The folder button opens the shell
 
 ## Settings
 
-The gear at the top right of the sidebar (or **⌘,**) opens Settings:
+The gear at the top right of the sidebar (or **⌘,**) opens Settings in its own window, so you can move it aside and watch themes and fonts change live in the main window (Esc or ⌘W closes it):
 
 - **Appearance:** 16 themes (rackTTY Charcoal, Dracula, Nord, Catppuccin Latte/Frappé/Macchiato/Mocha, Tokyo Night, Gruvbox Dark/Light, Solarized Dark/Light, One Dark, Rosé Pine/Moon/Dawn), following macOS light and dark with a theme for each, importing iTerm2 (`.itermcolors`) and Ghostty theme files, accent color and sidebar frost.
 - **Terminal:** font, size, line height, cursor, scrollback, copy on select, Option as Meta.

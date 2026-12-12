@@ -12,8 +12,8 @@ import { ImportDialog } from "./importer";
 import { hostLabel } from "./hosts";
 import { PaneEvents, PaneView, SIDES, SavedTile, Side, SplitDir, Tiles, Workspace, makeFloating, parking, unfloat } from "./panes";
 import { MenuItem, showInfo, showMenu } from "./menu";
-import { applyAppearance, onSettingsChange, settings } from "./settings";
-import { SettingsDialog } from "./settings-ui";
+import { adoptSettings, applyAppearance, onSettingsChange, settings } from "./settings";
+import { receive, send } from "./settings-sync";
 import { limits } from "./beat";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
@@ -597,7 +597,7 @@ window.addEventListener(
     if (!e.metaKey || e.ctrlKey) return;
     let handled = true;
     if (e.code === "Comma" && !e.altKey && !e.shiftKey) {
-      settingsDialog.open();
+      openSettings();
     } else if (e.code === "KeyF" && !e.altKey && !e.shiftKey) {
       const s = focused?.visible ? focused : current?.main;
       if (s) find.open(s);
@@ -840,8 +840,25 @@ new ToolsDialog(
   toggleTool,
 );
 const hostsLoaded = sidebar.load();
-const settingsDialog = new SettingsDialog({ importHosts: () => document.getElementById("import-hosts")!.click() });
-document.getElementById("settings-btn")!.addEventListener("click", () => settingsDialog.open());
+/** Open the Settings window, or bring it to the front (and to `section`). */
+function openSettings(section?: string): void {
+  invoke("open_settings", { section: section ?? null }).catch(() => {
+    // Without the app (a plain browser), a popup window stands in.
+    window.open(`/settings.html${section ? `#${section}` : ""}`, "racktty-settings", "popup,width=780,height=560");
+  });
+  if (section) send({ type: "section", section });
+}
+document.getElementById("settings-btn")!.addEventListener("click", () => openSettings());
+
+// Changes made in the Settings window.
+receive((msg) => {
+  if (msg.type === "settings") adoptSettings(msg.settings, msg.imported);
+  else if (msg.type === "import-hosts") {
+    if ("__TAURI_INTERNALS__" in window) void getCurrentWindow().setFocus().catch(() => {});
+    window.focus();
+    document.getElementById("import-hosts")!.click();
+  }
+});
 applySettings();
 
 // A page reload (in dev) leaves the previous page's shells running in the
