@@ -86,7 +86,7 @@ module.exports = {
     await btn.click();
     assert.ok(await btn.evaluate((b) => b.classList.contains("awake-off")));
     // Remembered across launches.
-    assert.equal(await page.evaluate(() => localStorage.getItem("racktty.keepAwake")), "off");
+    assert.equal(await page.evaluate(() => localStorage.getItem("vormux.keepAwake")), "off");
   },
 
   async "host status tells ssh from an open port and shows connected"(page) {
@@ -189,7 +189,7 @@ module.exports = {
     await row.locator("select[name=onHost]").selectOption("local");
     assert.equal(await row.locator("select[name=key]").inputValue(), "3");
     await page.click("#tools-form button.primary");
-    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("racktty.tools")));
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("vormux.tools")));
     assert.equal(saved.length, 3);
     await page.keyboard.press("Meta+Alt+Digit3");
     await page.waitForFunction(() => document.querySelector("#float-body .term:not([hidden]) .xterm-rows")?.innerText.includes("tool-ran"));
@@ -427,8 +427,8 @@ module.exports["settings window follows changes and imports hosts in the main wi
   await page.waitForFunction(() => window.__mock.focused >= 1);
   // A change saved by the main window (as another window would) shows up in Settings.
   await page.evaluate(() => {
-    const st = JSON.parse(localStorage.getItem("racktty.settings") ?? "{}");
-    new BroadcastChannel("racktty").postMessage({ from: "other", seq: 1, msg: { type: "settings", settings: { ...st, fontSize: 18 }, imported: [] } });
+    const st = JSON.parse(localStorage.getItem("vormux.settings") ?? "{}");
+    new BroadcastChannel("vormux").postMessage({ from: "other", seq: 1, msg: { type: "settings", settings: { ...st, fontSize: 18 }, imported: [] } });
   });
   await s.locator(".settings-tab", { hasText: "Terminal" }).click();
   await s.waitForFunction(() => [...document.querySelectorAll(".settings-row")].find((r) => r.textContent.includes("Size")).querySelector("input").value === "18");
@@ -474,7 +474,7 @@ module.exports["reopen and new-shell folder settings"] = async (page) => {
   await s.locator(".settings-tab", { hasText: "Workspaces" }).click();
   await s.locator(".settings-row", { hasText: "New shells start in" }).locator("select").selectOption("current");
   await s.locator(".settings-row", { hasText: "Reopen where you left off" }).locator("input").uncheck();
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem("racktty.settings")).reopenLast === false);
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("vormux.settings")).reopenLast === false);
   await closeSettings(s);
   await enter(page, "cd /Users/alex/code/vormux");
   await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "vormux");
@@ -565,7 +565,7 @@ module.exports["sticky notes pin to hosts and workspaces"] = async (page) => {
   await entry(page, "h1").locator(".host-note").click();
   await page.locator(".note-card .note-delete").click();
   await page.waitForFunction(() => document.querySelector('.host[data-id="h1"] .host-note').hidden);
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("racktty.notes")).h1), undefined);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("vormux.notes")).h1), undefined);
 };
 
 module.exports["command palette jumps to hosts, themes and actions"] = async (page) => {
@@ -648,7 +648,7 @@ module.exports["shortcuts can be remapped in settings"] = async (page) => {
   await key("find").click();
   await s.keyboard.press("Backspace");
   await s.waitForFunction(() => document.querySelector('.shortcut-key[data-action="find"]').textContent === "None");
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem("racktty.settings")).keys.find === "");
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("vormux.settings")).keys.find === "");
   await page.keyboard.press("Meta+f");
   await page.waitForTimeout(150);
   assert.ok(await page.locator("#find-bar").isHidden());
@@ -816,5 +816,37 @@ module.exports["a note's color can be changed"] = async (page) => {
   await entry(page, "h1").locator(".host-note").click();
   await page.locator(".note-card .note-delete").click();
   await page.waitForFunction(() => document.querySelector('.host[data-id="h1"] .host-note').hidden);
-  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("racktty.noteColors")).h1), undefined);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("vormux.noteColors")).h1), undefined);
+};
+
+module.exports["data saved under the old racktty names is carried over"] = async (page) => {
+  // Save a note with a color, as any version would.
+  await entry(page, "h1").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Add Note…" }).click();
+  await page.locator(".note-card .note-text").fill("Backup window 2 AM");
+  await page.locator('.note-swatch[title="Blue"]').click();
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("vormux.noteColors") ?? "{}").h1);
+  // Put everything back under the names an older install used.
+  const before = await page.evaluate(() => {
+    const st = JSON.parse(localStorage.getItem("vormux.settings") ?? "{}");
+    localStorage.setItem("vormux.settings", JSON.stringify({ ...st, fontSize: 17 }));
+    const moved = {};
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith("vormux.")) continue;
+      moved[key] = localStorage.getItem(key);
+      localStorage.setItem(key.replace("vormux.", "racktty."), moved[key]);
+      localStorage.removeItem(key);
+    }
+    return moved;
+  });
+  for (const key of ["vormux.settings", "vormux.notes", "vormux.noteColors"]) assert.ok(before[key], `${key} was saved`);
+  await page.reload();
+  await page.waitForSelector('.host[data-id="h1"] .host-note:not([hidden])');
+  const after = await page.evaluate(() => Object.fromEntries(Object.keys(localStorage).map((k) => [k, localStorage.getItem(k)])));
+  assert.deepEqual(Object.keys(after).filter((k) => k.startsWith("racktty.")), []);
+  for (const key of ["vormux.notes", "vormux.noteColors"]) assert.equal(after[key], before[key]);
+  assert.equal(JSON.parse(after["vormux.settings"]).fontSize, 17);
+  for (const key of Object.keys(before)) assert.ok(key in after, `${key} carried over`);
+  assert.equal(await page.locator('.host[data-id="h1"] .host-note').evaluate((el) => el.style.getPropertyValue("--note-base")), "#5aa9f5");
 };

@@ -13,7 +13,7 @@ import { THIS_COMPUTER } from "./platform";
 export type AwakeMode = "off" | "on" | "running";
 
 const ORDER: AwakeMode[] = ["off", "on", "running"];
-const STORE = "racktty.keepAwake";
+const STORE = "vormux.keepAwake";
 /** Short label beside the cup icon; off shows the icon alone. */
 const LABEL: Record<AwakeMode, string> = { off: "", on: "Awake", running: "While running" };
 const TIP: Record<AwakeMode, string> = {

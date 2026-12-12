@@ -38,7 +38,7 @@ interface Glow {
 
 const LOCAL_ID = "local";
 /** localStorage key for the saved local workspaces. */
-const WORKSPACES_KEY = "racktty.workspaces";
+const WORKSPACES_KEY = "vormux.workspaces";
 
 interface SavedWorkspace {
   id: string;

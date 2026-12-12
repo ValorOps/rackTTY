@@ -30,8 +30,8 @@ const BASHRC: &str = include_str!("../shell-integration/bash/rc");
 const POWERSHELL: &str = include_str!("../shell-integration/powershell/vormux.ps1");
 
 /// Set `VORMUX_SHELL_INTEGRATION=0` in the environment Vormux is started
-/// from to get a plain shell. The name from before the rename still works.
-const OPT_OUT_VARS: [&str; 2] = ["VORMUX_SHELL_INTEGRATION", "RACKTTY_SHELL_INTEGRATION"];
+/// from to get a plain shell.
+const OPT_OUT_VAR: &str = "VORMUX_SHELL_INTEGRATION";
 
 /// True when `shell` (a path like `/bin/zsh`) is zsh.
 pub fn is_zsh(shell: &str) -> bool {
@@ -39,7 +39,7 @@ pub fn is_zsh(shell: &str) -> bool {
 }
 
 pub fn opted_out() -> bool {
-    OPT_OUT_VARS.iter().any(|var| std::env::var(var).is_ok_and(|v| v == "0"))
+    std::env::var(OPT_OUT_VAR).is_ok_and(|v| v == "0")
 }
 
 /// Write the zsh shim under `base` (the app data folder) and return the folder
@@ -71,12 +71,10 @@ pub fn apply(cmd: &mut CommandBuilder, shell: &str, data_dir: Option<&Path>) -> 
     };
     // Keep the user's own ZDOTDIR (if any) for the shim to put back.
     if let Some(orig) = std::env::var_os("ZDOTDIR") {
-        cmd.env("RACKTTY_ZSH_ZDOTDIR", orig);
+        cmd.env("VORMUX_ZSH_ZDOTDIR", orig);
     }
     cmd.env("ZDOTDIR", dir);
-    for var in OPT_OUT_VARS {
-        cmd.env(var, "1");
-    }
+    cmd.env(OPT_OUT_VAR, "1");
     true
 }
 
@@ -141,9 +139,7 @@ pub fn apply_windows(cmd: &mut CommandBuilder, shell: &str) {
         cmd.env("PROMPT", cmd_prompt(current.as_deref()));
     }
     if integration {
-        for var in OPT_OUT_VARS {
-            cmd.env(var, "1");
-        }
+        cmd.env(OPT_OUT_VAR, "1");
     }
 }
 
@@ -164,13 +160,13 @@ pub fn remote_command() -> String {
         r#"s=${SHELL:-/bin/sh};"#,
         // `base64 -d` on Linux and current macOS, `-D` on older macOS.
         r#"if base64 -d </dev/null >/dev/null 2>&1; then b=-d; else b=-D; fi;"#,
-        r#"d=$(mktemp -d "${TMPDIR:-/tmp}/racktty.XXXXXX" 2>/dev/null) || exec "$s" -l;"#,
+        r#"d=$(mktemp -d "${TMPDIR:-/tmp}/vormux.XXXXXX" 2>/dev/null) || exec "$s" -l;"#,
         r#"case ${s##*/} in"#,
         r#"zsh) if printf %s ZSH_B64 | base64 $b >"$d/.zshenv" 2>/dev/null; then"#,
-        r#"if [ -n "${ZDOTDIR+x}" ]; then export RACKTTY_ZSH_ZDOTDIR="$ZDOTDIR"; fi;"#,
-        r#"export ZDOTDIR="$d" RACKTTY_RM="$d"; exec "$s" -l; fi;;"#,
+        r#"if [ -n "${ZDOTDIR+x}" ]; then export VORMUX_ZSH_ZDOTDIR="$ZDOTDIR"; fi;"#,
+        r#"export ZDOTDIR="$d" VORMUX_RM="$d"; exec "$s" -l; fi;;"#,
         r#"bash) if printf %s BASH_B64 | base64 $b >"$d/rc" 2>/dev/null; then"#,
-        r#"export RACKTTY_RM="$d"; exec "$s" --rcfile "$d/rc" -i; fi;;"#,
+        r#"export VORMUX_RM="$d"; exec "$s" --rcfile "$d/rc" -i; fi;;"#,
         r#"esac;"#,
         r#"rm -rf "$d"; exec "$s" -l"#,
     ]
@@ -254,7 +250,7 @@ mod tests {
         if !Path::new("/bin/zsh").exists() {
             return;
         }
-        let tmp = std::env::temp_dir().join(format!("racktty-shim-test-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("vormux-shim-test-{}", std::process::id()));
         let home = tmp.join("home");
         fs::create_dir_all(&home).unwrap();
         fs::write(home.join(".zshenv"), "export FROM_ZSHENV=yes\n").unwrap();
@@ -280,7 +276,7 @@ mod tests {
         assert!(stdout.contains("zdotdir=unset"), "{stdout}");
         assert!(stdout.contains("rc-loaded"), "{stdout}");
         assert!(
-            stdout.contains("hooks=_racktty_precmd/_racktty_preexec"),
+            stdout.contains("hooks=_vormux_precmd/_vormux_preexec"),
             "{stdout}"
         );
     }
@@ -290,7 +286,7 @@ mod tests {
     /// temporary folder is gone afterwards.
     fn run_remote(shell: &str, home_files: &[(&str, &str)], script: &str) -> String {
         let tmp = std::env::temp_dir().join(format!(
-            "racktty-remote-test-{}-{}",
+            "vormux-remote-test-{}-{}",
             std::process::id(),
             Path::new(shell).file_name().unwrap().to_string_lossy()
         ));
@@ -335,11 +331,11 @@ mod tests {
         let out = run_remote(
             "/bin/bash",
             &[(".bash_profile", "export FROM_PROFILE=yes\n")],
-            "echo profile=$FROM_PROFILE; echo rm=${RACKTTY_RM-unset}; echo pc=$PROMPT_COMMAND\n",
+            "echo profile=$FROM_PROFILE; echo rm=${VORMUX_RM-unset}; echo pc=$PROMPT_COMMAND\n",
         );
         assert!(out.contains("profile=yes"), "{out}");
         assert!(out.contains("rm=unset"), "{out}");
-        assert!(out.contains("pc=_racktty_pre;_racktty_post"), "{out}");
+        assert!(out.contains("pc=_vormux_pre;_vormux_post"), "{out}");
     }
 
     #[test]
@@ -350,7 +346,7 @@ mod tests {
         let out = run_remote(
             "/bin/zsh",
             &[(".zshenv", "export FROM_ZSHENV=yes\n")],
-            "echo env=$FROM_ZSHENV; echo zdotdir=${ZDOTDIR-unset}; echo rm=${RACKTTY_RM-unset}\n",
+            "echo env=$FROM_ZSHENV; echo zdotdir=${ZDOTDIR-unset}; echo rm=${VORMUX_RM-unset}\n",
         );
         assert!(out.contains("env=yes"), "{out}");
         assert!(out.contains("zdotdir=unset"), "{out}");

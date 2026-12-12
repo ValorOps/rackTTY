@@ -8,7 +8,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 import type { Theme } from "./themes";
 import type { Settings } from "./settings";
 
-const EVENT = "racktty://sync";
+const EVENT = "vormux://sync";
 const me = Math.random().toString(36).slice(2);
 let seq = 0;
 const seen = new Map<string, number>();
@@ -20,7 +20,7 @@ export type SyncMessage =
 
 type Envelope = { from: string; seq: number; msg: SyncMessage };
 
-const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("racktty") : null;
+const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("vormux") : null;
 const inTauri = "__TAURI_INTERNALS__" in window;
 
 export function send(msg: SyncMessage): void {

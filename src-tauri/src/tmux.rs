@@ -1,7 +1,7 @@
 //! Sessions that outlive the app (RKTTY-11), using the tmux on this Mac.
 //!
 //! A session's shell (or its `ssh`) runs inside a tmux session on a private
-//! tmux server (`tmux -L racktty`), so it keeps running when Vormux quits
+//! tmux server (`tmux -L vormux`), so it keeps running when Vormux quits
 //! and is picked up again on the next launch. Nothing is installed on remote
 //! hosts: an SSH session is the local `ssh` process kept alive by tmux here.
 //!
@@ -22,7 +22,29 @@ use std::sync::{Arc, Mutex};
 
 /// The private tmux server's socket name (`tmux -L`), so we never touch the
 /// user's own tmux sessions or config.
-const SOCKET: &str = "racktty";
+const SOCKET: &str = "vormux";
+
+/// The socket name from before the rename. Sessions can't be moved between
+/// tmux servers, so while that server still has sessions we keep using it;
+/// once it is gone (every session closed, or a restart) the new name is used.
+const OLD_SOCKET: &str = "racktty";
+
+static CHOSEN: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+fn has_sessions(path: &Path, socket: &str) -> bool {
+    Command::new(path)
+        .args(["-L", socket, "has-session"])
+        .env_remove("TMUX")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// Picked once per run, so every command of this run talks to one server.
+fn socket(path: &Path) -> &'static str {
+    CHOSEN.get_or_init(|| if has_sessions(path, OLD_SOCKET) { OLD_SOCKET } else { SOCKET })
+}
 
 /// Our tmux config: no status bar, no key bindings (every key belongs to the
 /// program in the pane), and the size follows the attached window.
@@ -110,7 +132,7 @@ pub fn status() -> Status {
 
 fn tmux(path: &Path) -> Command {
     let mut c = Command::new(path);
-    c.args(["-L", SOCKET]);
+    c.args(["-L", socket(path)]);
     // Never inherit a TMUX from the environment (Vormux started from inside tmux).
     c.env_remove("TMUX");
     c
@@ -462,17 +484,17 @@ mod tests {
     #[test]
     fn session_survives_detach_and_comes_back() {
         let Some(path) = usable() else { return };
-        let tmp = std::env::temp_dir().join(format!("racktty-tmux-test-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("vormux-tmux-test-{}", std::process::id()));
         let name = format!("rk-test-{}", std::process::id());
         kill_session(&path, &name);
         let argv = ["/bin/sh".to_string(), "-i".to_string()];
-        let env = [("RACKTTY_TEST".to_string(), "kept".to_string()), ("PS1".to_string(), "$ ".to_string())];
+        let env = [("VORMUX_TEST".to_string(), "kept".to_string()), ("PS1".to_string(), "$ ".to_string())];
 
         let mut a = start(&path, &tmp, &name, &argv, &env, Some("/tmp"), 24, 80).unwrap();
         assert!(!a.reattached);
         let mut out = Out::new(a.stdout);
         // The environment and folder arrive, and an OSC marker passes through untouched.
-        a.control.write(b"echo env=$RACKTTY_TEST dir=$PWD; printf '\\033]133;A\\007mark\\n'\r").unwrap();
+        a.control.write(b"echo env=$VORMUX_TEST dir=$PWD; printf '\\033]133;A\\007mark\\n'\r").unwrap();
         out.until("env=kept dir=/tmp");
         let text = out.until("mark\r\n");
         assert!(text.contains("\x1b]133;A\x07mark"), "{text:?}");

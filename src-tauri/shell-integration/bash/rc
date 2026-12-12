@@ -2,7 +2,7 @@
 #
 # Vormux starts the remote bash as `bash --rcfile <this file> -i`, from a
 # temporary folder that is deleted as soon as bash has read this file
-# (RACKTTY_RM). Nothing in your home folder is changed.
+# (VORMUX_RM). Nothing in your home folder is changed.
 #
 # Because --rcfile makes bash skip its usual login files, this file first
 # loads them the way a login shell would: /etc/profile, then the first of
@@ -13,53 +13,53 @@
 #   ESC ] 133 ; C ; cmdline=… BEL     a command is starting
 #   ESC ] 133 ; D ; n BEL             the command finished with exit status n
 
-if [ -n "${RACKTTY_RM-}" ]; then
-  command rm -rf -- "$RACKTTY_RM"
-  builtin unset RACKTTY_RM
+if [ -n "${VORMUX_RM-}" ]; then
+  command rm -rf -- "$VORMUX_RM"
+  builtin unset VORMUX_RM
 fi
 
 [ -r /etc/profile ] && builtin source /etc/profile
-for _racktty_f in ~/.bash_profile ~/.bash_login ~/.profile; do
-  if [ -r "$_racktty_f" ]; then
-    builtin source "$_racktty_f"
+for _vormux_f in ~/.bash_profile ~/.bash_login ~/.profile; do
+  if [ -r "$_vormux_f" ]; then
+    builtin source "$_vormux_f"
     break
   fi
 done
-builtin unset _racktty_f
+builtin unset _vormux_f
 
 # Leave anything that already uses the DEBUG trap (bash-preexec, starship,
 # atuin...) alone. Without a "command started" marker the heartbeat would read
 # a running command as idle, so in that case print no markers at all.
 if [ -z "$(builtin trap -p DEBUG)" ]; then
-  _racktty_running=0
-  _racktty_at_prompt=0
+  _vormux_running=0
+  _vormux_at_prompt=0
 
   # First thing before each prompt, so $? is still the command's status.
-  _racktty_pre() {
+  _vormux_pre() {
     builtin local ret=$?
-    if [ "$_racktty_running" = 1 ]; then
+    if [ "$_vormux_running" = 1 ]; then
       builtin printf '\e]133;D;%s\a' "$ret"
-      _racktty_running=0
+      _vormux_running=0
     fi
-    _racktty_at_prompt=0
+    _vormux_at_prompt=0
     builtin return "$ret"
   }
 
   # Last thing before each prompt.
-  _racktty_post() {
+  _vormux_post() {
     # OSC 7: the current folder, so a scratch shell can open there.
     builtin printf '\e]7;file://%s%s\a' "${HOSTNAME}" "${PWD}"
     builtin printf '\e]133;A\a'
-    _racktty_at_prompt=1
+    _vormux_at_prompt=1
   }
 
   # The DEBUG trap runs before every simple command. The first one after a
   # prompt is the start of the command line you entered.
-  _racktty_debug() {
-    [ "$_racktty_at_prompt" = 1 ] || builtin return 0
-    case "$BASH_COMMAND" in _racktty_pre*) builtin return 0 ;; esac
-    _racktty_at_prompt=0
-    _racktty_running=1
+  _vormux_debug() {
+    [ "$_vormux_at_prompt" = 1 ] || builtin return 0
+    case "$BASH_COMMAND" in _vormux_pre*) builtin return 0 ;; esac
+    _vormux_at_prompt=0
+    _vormux_running=1
     builtin local line
     line=$(HISTTIMEFORMAT= builtin history 1 2>/dev/null)
     # "  123  command line": drop the history number.
@@ -72,9 +72,9 @@ if [ -z "$(builtin trap -p DEBUG)" ]; then
 
   # PROMPT_COMMAND is a string, or an array in bash 5.1+.
   if [[ "$(builtin declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then
-    PROMPT_COMMAND=(_racktty_pre "${PROMPT_COMMAND[@]}" _racktty_post)
+    PROMPT_COMMAND=(_vormux_pre "${PROMPT_COMMAND[@]}" _vormux_post)
   else
-    PROMPT_COMMAND="_racktty_pre${PROMPT_COMMAND:+;$PROMPT_COMMAND};_racktty_post"
+    PROMPT_COMMAND="_vormux_pre${PROMPT_COMMAND:+;$PROMPT_COMMAND};_vormux_post"
   fi
-  builtin trap '_racktty_debug' DEBUG
+  builtin trap '_vormux_debug' DEBUG
 fi

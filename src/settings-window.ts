@@ -2,6 +2,7 @@
 // window. It's a separate native window so it can be moved aside while
 // themes and fonts change live in the main window.
 
+import "./migrate";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { adoptSettings, applyAppearance, onSettingsChange } from "./settings";
 import { SettingsPanel } from "./settings-ui";

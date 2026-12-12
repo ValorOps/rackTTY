@@ -64,7 +64,7 @@ mod tests {
 
     #[test]
     fn saves_loads_and_forgets() {
-        let base = std::env::temp_dir().join(format!("racktty-scrollback-test-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("vormux-scrollback-test-{}", std::process::id()));
         assert!(load(&base, "local").is_none());
         save(&base, "local", "$ make\r\ndone\r\n$ ").unwrap();
         let text = String::from_utf8(load(&base, "local").unwrap()).unwrap();
@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn long_saves_keep_the_end() {
-        let base = std::env::temp_dir().join(format!("racktty-scrollback-long-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("vormux-scrollback-long-{}", std::process::id()));
         let line = "0123456789abcdef0123456789abcdef\n";
         let data = line.repeat(MAX_BYTES / line.len() + 1000) + "last line";
         save(&base, "big", &data).unwrap();

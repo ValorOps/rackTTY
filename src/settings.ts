@@ -101,7 +101,7 @@ export const FONTS = isWindows
   ? ["Cascadia Mono", "Cascadia Code", "Consolas", "Lucida Console", "JetBrains Mono", "Fira Code", "Hack", "IBM Plex Mono", "Source Code Pro"]
   : ["SF Mono", "Menlo", "Monaco", "JetBrains Mono", "Fira Code", "Cascadia Code", "Hack", "IBM Plex Mono", "Source Code Pro"];
 
-const KEY = "racktty.settings";
+const KEY = "vormux.settings";
 
 /** Copy the known keys of `from` into `out`, skipping values of the wrong type. */
 function merge(out: Settings, from: Partial<Settings>): Settings {

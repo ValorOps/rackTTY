@@ -30,7 +30,7 @@ async function newPage(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 880 }, deviceScaleFactor: 2, userAgent: MAC_UA });
   await ctx.addInitScript({ path: path.join(__dirname, "demo-backend.js") });
   await ctx.addInitScript(() => {
-    if (!localStorage.getItem("racktty.settings")) localStorage.setItem("racktty.settings", JSON.stringify({ accent: "graphite", fontSize: 13 }));
+    if (!localStorage.getItem("vormux.settings")) localStorage.setItem("vormux.settings", JSON.stringify({ accent: "graphite", fontSize: 13 }));
   });
   const page = await ctx.newPage();
   // A browser has no window vibrancy behind the sidebar; paint what macOS shows in dark mode.
