@@ -135,6 +135,12 @@ fn keep_awake(state: State<KeepAwake>, on: bool) -> Result<(), String> {
     state.set(on).map_err(|e| e.to_string())
 }
 
+/// The local shell's name ("zsh"), shown in a pane's title while it idles.
+#[tauri::command]
+fn shell_name() -> String {
+    pty::shell_name(&pty::user_shell())
+}
+
 // Shared entry point. `main.rs` calls `run()` on desktop; keeping the app in
 // a library crate is the Tauri 2 convention so mobile targets can reuse it.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -156,7 +162,8 @@ pub fn run() {
             hosts_save,
             host_probe,
             ssh_config_hosts,
-            keep_awake
+            keep_awake,
+            shell_name
         ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())

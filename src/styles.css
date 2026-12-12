@@ -70,7 +70,17 @@ html.vibrant #sidebar {
   color: var(--muted);
 }
 
-#host-list {
+#sidebar-lists {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* Space between the Workspaces list and the Remote Hosts header. */
+.entry-list + .sidebar-head {
+  margin-top: 14px;
+}
+
+.entry-list {
   /* A column so `order` can float entries that need you (RKTTY-33); the gap
    * keeps neighboring glows (RKTTY-31) from merging. */
   display: flex;
@@ -79,8 +89,6 @@ html.vibrant #sidebar {
   list-style: none;
   margin: 0;
   padding: 0 8px;
-  flex: 1;
-  overflow-y: auto;
 }
 
 .host {
@@ -127,6 +135,19 @@ html.vibrant #sidebar {
   background: transparent;
   border: 1px solid var(--muted);
   box-sizing: border-box;
+}
+/* A workspace's folder icon, with its heartbeat dot in the corner while open. */
+.folder-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.host.active .folder-icon {
+  stroke: var(--text);
 }
 
 .host-text {

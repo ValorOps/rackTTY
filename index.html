@@ -11,17 +11,27 @@
     <nav id="sidebar">
       <!-- Room for the window buttons; drags the window like a title bar. -->
       <div class="window-drag" data-tauri-drag-region></div>
-      <div class="sidebar-head">
-        <span>Hosts</span>
-        <span class="spacer"></span>
-        <button id="import-hosts" type="button" class="icon-btn" title="Import hosts from ~/.ssh/config" aria-label="Import hosts from ssh config">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" /></svg>
-        </button>
-        <button id="add-host" type="button" class="icon-btn" title="Add host" aria-label="Add host">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
-        </button>
+      <div id="sidebar-lists">
+        <div class="sidebar-head">
+          <span>Workspaces</span>
+          <span class="spacer"></span>
+          <button id="new-local" type="button" class="icon-btn" title="New local shell (⌘D opens one in a split)" aria-label="New local shell">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+          </button>
+        </div>
+        <ul id="workspace-list" class="entry-list"></ul>
+        <div class="sidebar-head">
+          <span>Remote Hosts</span>
+          <span class="spacer"></span>
+          <button id="import-hosts" type="button" class="icon-btn" title="Import hosts from ~/.ssh/config" aria-label="Import hosts from ssh config">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10" /></svg>
+          </button>
+          <button id="add-host" type="button" class="icon-btn" title="Add host" aria-label="Add host">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>
+          </button>
+        </div>
+        <ul id="host-list" class="entry-list"></ul>
       </div>
-      <ul id="host-list"></ul>
       <div id="sidebar-foot">
         <button id="scratch-btn" type="button" class="icon-btn" title="Scratch terminal (⌘J): a throwaway shell in the current folder" aria-label="Scratch terminal">
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" /><path d="M4.5 6.5 6.5 8l-2 1.5M8 10h3.5" /></svg>
