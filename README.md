@@ -108,7 +108,7 @@ Hover a pane's title bar for two more buttons. The folder button opens the shell
 
 The gear at the top right of the sidebar (or **⌘,**) opens Settings in its own window, so you can move it aside and watch themes and fonts change live in the main window (Esc or ⌘W closes it):
 
-- **Appearance:** 16 themes (rackTTY Charcoal, Dracula, Nord, Catppuccin Latte/Frappé/Macchiato/Mocha, Tokyo Night, Gruvbox Dark/Light, Solarized Dark/Light, One Dark, Rosé Pine/Moon/Dawn), following macOS light and dark with a theme for each, importing iTerm2 (`.itermcolors`) and Ghostty theme files, accent color and sidebar frost.
+- **Appearance:** 21 themes (rackTTY Charcoal, Dracula, Nord, Catppuccin Latte/Frappé/Macchiato/Mocha, Tokyo Night, Gruvbox Dark/Light, Solarized Dark/Light, One Dark, Rosé Pine/Moon/Dawn, and rackTTY's own Midnight Hairline, Ember Den, Indigo Grid, Void Emerald and Paper Mono), following macOS light and dark with a theme for each, importing iTerm2 (`.itermcolors`) and Ghostty theme files, accent color and sidebar frost.
 - **Terminal:** font, size, line height, cursor, scrollback, copy on select, Option as Meta.
 - **Heartbeat:** when the line turns amber and red, the sidebar glow, and which events need you.
 - **Remote Hosts:** default user and command tracking for new hosts, import from `~/.ssh/config`.
