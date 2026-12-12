@@ -19,6 +19,55 @@ function load(): Record<string, string> {
 }
 
 const notes = load();
+
+/** Note colors to pick from; the first is the default. */
+export const NOTE_COLORS: [string, string][] = [
+  ["Yellow", "#e6c229"],
+  ["Orange", "#f08c3a"],
+  ["Red", "#f0616d"],
+  ["Pink", "#e879c6"],
+  ["Purple", "#a78bfa"],
+  ["Blue", "#5aa9f5"],
+  ["Green", "#5fcf80"],
+  ["Gray", "#a0a0a8"],
+];
+const COLOR_KEY = "racktty.noteColors";
+const HEX = /^#[0-9a-f]{6}$/;
+
+function loadColors(): Record<string, string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(COLOR_KEY) ?? "{}") as Record<string, unknown>;
+    const out: Record<string, string> = {};
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) {
+      for (const [id, c] of Object.entries(saved)) if (typeof c === "string" && HEX.test(c)) out[id] = c;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+const colors = loadColors();
+
+/** A note's color (a preset or one you picked), as #rrggbb. */
+export function noteColor(id: string): string {
+  return colors[id] ?? NOTE_COLORS[0][1];
+}
+
+export function setNoteColor(id: string, color: string): void {
+  const c = color.toLowerCase();
+  if (!HEX.test(c) || noteColor(id) === c) return;
+  if (c === NOTE_COLORS[0][1]) delete colors[id];
+  else colors[id] = c;
+  localStorage.setItem(COLOR_KEY, JSON.stringify(colors));
+  for (const fn of listeners) fn(id);
+}
+
+/** Paint a note (in the sidebar, a title bar or the editor) in its color. */
+export function tintNote(el: HTMLElement, id: string): void {
+  if (colors[id]) el.style.setProperty("--note-base", colors[id]);
+  else el.style.removeProperty("--note-base");
+}
 const listeners: ((id: string) => void)[] = [];
 
 export function noteFor(id: string): string {
@@ -30,7 +79,14 @@ export function setNote(id: string, text: string): void {
   const t = text.trim().slice(0, MAX);
   if ((notes[id] ?? "") === t) return;
   if (t) notes[id] = t;
-  else delete notes[id];
+  else {
+    delete notes[id];
+    // A removed note's color goes with it.
+    if (colors[id]) {
+      delete colors[id];
+      localStorage.setItem(COLOR_KEY, JSON.stringify(colors));
+    }
+  }
   localStorage.setItem(KEY, JSON.stringify(notes));
   for (const fn of listeners) fn(id);
 }
@@ -77,7 +133,51 @@ export function editNote(id: string, title: string, x: number, y: number, done?:
   area.placeholder = "UPS on circuit B. Don't reboot before 6 PM.";
   area.spellcheck = true;
   area.setAttribute("aria-label", "Note");
-  el.append(head, area);
+  // Color: a row of presets, and a picker for any other.
+  const swatches = document.createElement("div");
+  swatches.className = "note-colors";
+  swatches.setAttribute("role", "radiogroup");
+  swatches.setAttribute("aria-label", "Note color");
+  const custom = document.createElement("input");
+  custom.type = "color";
+  custom.className = "note-custom";
+  custom.title = "Pick another color";
+  custom.setAttribute("aria-label", "Pick another color");
+  const paintColors = () => {
+    const now = noteColor(id);
+    let preset = false;
+    for (const b of swatches.querySelectorAll<HTMLButtonElement>(".note-swatch")) {
+      const on = b.dataset.color === now;
+      preset ||= on;
+      b.setAttribute("aria-checked", String(on));
+    }
+    custom.value = now;
+    custom.classList.toggle("on", !preset);
+    tintNote(el, id);
+  };
+  for (const [name, color] of NOTE_COLORS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "note-swatch";
+    b.dataset.color = color;
+    b.style.background = color;
+    b.title = name;
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-label", name);
+    b.addEventListener("click", () => {
+      setNoteColor(id, color);
+      paintColors();
+      area.focus();
+    });
+    swatches.append(b);
+  }
+  custom.addEventListener("input", () => {
+    setNoteColor(id, custom.value);
+    paintColors();
+  });
+  swatches.append(custom);
+  el.append(head, area, swatches);
+  paintColors();
   document.body.append(el);
   const r = el.getBoundingClientRect();
   el.style.left = `${Math.max(6, Math.min(x, window.innerWidth - r.width - 6))}px`;

@@ -14,7 +14,7 @@ import { PaneEvents, PaneView, SIDES, SavedTile, Side, SplitDir, Tiles, Workspac
 import { MenuItem, showInfo, showMenu } from "./menu";
 import { adoptSettings, applyAppearance, onSettingsChange, setSetting, settings } from "./settings";
 import { ACTIONS, actionFor, comboFor, comboLabel, hint } from "./shortcuts";
-import { editNote, noteFor, noteSummary, onNoteChange } from "./notes";
+import { editNote, noteColor, noteFor, noteSummary, onNoteChange } from "./notes";
 import { Command, Palette } from "./palette";
 import { Rack } from "./rack";
 import { allThemes } from "./themes";
@@ -857,7 +857,7 @@ function paintTitles(): void {
     if (!s) continue;
     const local = s.target.kind === "local";
     p.setTitle(...titleOf(s));
-    p.setNote(noteSummary(p.ws!.key), noteFor(p.ws!.key));
+    p.setNote(noteSummary(p.ws!.key), noteFor(p.ws!.key), noteColor(p.ws!.key));
     p.el.classList.toggle("remote", !local);
     p.el.classList.toggle("no-folder", local && !folderOf(p.ws!));
   }

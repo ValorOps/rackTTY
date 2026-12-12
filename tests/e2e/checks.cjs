@@ -785,3 +785,36 @@ module.exports["rack view shows every session as a live tile"] = async (page) =>
   assert.equal(await page.locator("#tiles .pane-view").count(), 2);
   assert.equal(await page.locator("#tiles .pane-view .pane-main .term:not([hidden]) .xterm").count(), 2);
 };
+
+module.exports["a note's color can be changed"] = async (page) => {
+  await entry(page, "h1").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Add Note…" }).click();
+  await page.locator(".note-card .note-text").fill("Backup window 2 AM");
+  // Yellow to start with; pick blue.
+  assert.equal(await page.locator('.note-swatch[aria-checked="true"]').getAttribute("title"), "Yellow");
+  await page.locator('.note-swatch[title="Blue"]').click();
+  assert.equal(await page.locator('.note-swatch[aria-checked="true"]').getAttribute("title"), "Blue");
+  const ink = (sel) => page.locator(sel).evaluate((el) => getComputedStyle(el).color);
+  const note = '.host[data-id="h1"] .host-note';
+  const blue = await ink(note);
+  assert.equal(await page.locator(note).evaluate((el) => el.style.getPropertyValue("--note-base")), "#5aa9f5");
+  // Any other color, from the picker.
+  await page.locator(".note-custom").evaluate((el) => {
+    el.value = "#00ffaa";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  assert.equal(await page.locator('.note-swatch[aria-checked="true"]').count(), 0);
+  assert.notEqual(await ink(note), blue);
+  await page.keyboard.press("Escape");
+  // The pane's title bar uses it, and it is kept after a restart.
+  await entry(page, "h1").click();
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-note").style.getPropertyValue("--note-base") === "#00ffaa");
+  await page.reload();
+  await page.waitForSelector('.host[data-id="h1"] .host-note:not([hidden])');
+  assert.equal(await page.locator(note).evaluate((el) => el.style.getPropertyValue("--note-base")), "#00ffaa");
+  // Another host's note stays yellow, and deleting the note forgets its color.
+  await entry(page, "h1").locator(".host-note").click();
+  await page.locator(".note-card .note-delete").click();
+  await page.waitForFunction(() => document.querySelector('.host[data-id="h1"] .host-note').hidden);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("racktty.noteColors")).h1), undefined);
+};

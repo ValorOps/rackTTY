@@ -197,8 +197,10 @@ export class PaneView {
   }
 
   /** Show the workspace's sticky note in the title bar ("" hides it). */
-  setNote(summary: string, full: string): void {
+  setNote(summary: string, full: string, color = ""): void {
     this.noteEl.hidden = !full;
+    if (color) this.noteEl.style.setProperty("--note-base", color);
+    else this.noteEl.style.removeProperty("--note-base");
     const text = this.noteEl.querySelector(".pane-note-text")!;
     if (text.textContent !== summary) text.textContent = summary;
     this.noteEl.title = full;
