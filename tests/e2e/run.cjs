@@ -7,6 +7,8 @@ const { chromium } = require("playwright");
 
 const root = path.resolve(__dirname, "../..");
 const PORT = 1499;
+const MAC_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+const WINDOWS_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
 
 async function main() {
   // Run vite directly (not through npx) so kill() stops the server itself.
@@ -18,12 +20,18 @@ async function main() {
   const browser = await chromium.launch();
   let failed = 0;
   try {
-    const checks = require("./checks.cjs");
+    // The checks are written for the Mac app; windows-checks.cjs runs the
+    // same app as the Windows build sees it (RKTTY-10).
+    const suites = [
+      [require("./checks.cjs"), MAC_UA],
+      [require("./windows-checks.cjs"), WINDOWS_UA],
+    ];
     const only = process.argv[2];
+    for (const [checks, userAgent] of suites)
     for (const [name, fn] of Object.entries(checks)) {
       if (typeof fn !== "function") continue;
       if (only && !name.includes(only)) continue;
-      const page = await browser.newPage({ viewport: { width: 1000, height: 640 } });
+      const page = await browser.newPage({ viewport: { width: 1000, height: 640 }, userAgent });
       // On the context, so the Settings window (a popup here) gets it too.
       await page.context().addInitScript({ path: path.join(__dirname, "mock-tauri.js") });
       const errors = [];

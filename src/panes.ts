@@ -1,5 +1,6 @@
 import { Session } from "./session";
 import { hint } from "./shortcuts";
+import { FILE_MANAGER, INFO_LABEL } from "./platform";
 
 export type Side = "bottom" | "right";
 export const SIDES: Side[] = ["bottom", "right"];
@@ -100,8 +101,8 @@ export class PaneView {
       });
       buttons.append(b);
     };
-    button("finder", "Open this folder in Finder", ICONS.finder, () => events.onReveal(this));
-    button("info", "Get Info", ICONS.info, (b) => events.onInfo(this, b));
+    button("finder", `Open this folder in ${FILE_MANAGER}`, ICONS.finder, () => events.onReveal(this));
+    button("info", INFO_LABEL, ICONS.info, (b) => events.onInfo(this, b));
     button("split-right", `Split right${hint("split-right")}`, ICONS.right, () => events.onSplit(this, "right"));
     button("split-down", `Split down${hint("split-down")}`, ICONS.down, () => events.onSplit(this, "down"));
     button("float", "Float / dock this pane", ICONS.float, () => events.onToggleFloat(this));

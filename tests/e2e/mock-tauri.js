@@ -29,7 +29,10 @@
   }
   function prompt(s) {
     s.running = false;
-    out(s, `\x1b]7;file://macbook${encodeURI(s.cwd)}\x07\x1b]133;A\x07${s.host ? s.host : "alex@macbook"} $ `);
+    // A Windows run (tests/e2e/windows-checks.cjs) reports folders the way the
+    // PowerShell integration does: file://HOST/C:/Users/...
+    const url = /Windows/.test(navigator.userAgent) ? `file://DESKTOP-1/C:${encodeURI(s.cwd)}` : `file://macbook${encodeURI(s.cwd)}`;
+    out(s, `\x1b]7;${url}\x07\x1b]133;A\x07${s.host ? s.host : "alex@macbook"} $ `);
   }
   function finish(s, code) {
     out(s, `\x1b]133;D;${code}\x07`);
@@ -97,8 +100,9 @@
       delete all[key];
       localStorage.setItem("mock.scrollback", JSON.stringify(all));
     },
-    pty_spawn({ target, onOutput, onExit, command, cwd, persist, restore }) {
+    pty_spawn({ target, shell, onOutput, onExit, command, cwd, persist, restore }) {
       const id = nextPty++;
+      log.lastSpawn = { target, shell, cwd };
       // Scrollback saved before the "restart", shown before a fresh shell's output.
       const savedText = restore && !(persist && tmuxOn() && kept().includes(persist)) ? JSON.parse(localStorage.getItem("mock.scrollback") ?? "{}")[restore] : null;
       if (savedText) setTimeout(() => send(onOutput, Array.from(enc.encode(savedText + "\r\n[restored]\r\n"))), 5);
@@ -196,7 +200,16 @@
       { alias: "jump-fw", hostName: "fw.example.net", user: "", port: 2222 },
       { alias: "web-01", hostName: "192.0.2.30", user: "root", port: 22 },
     ],
-    shell_name: () => "zsh",
+    shell_name: ({ shell }) => (/Windows/.test(navigator.userAgent) ? (shell === "cmd" ? "cmd" : "pwsh") : "zsh"),
+    local_shells: () =>
+      /Windows/.test(navigator.userAgent)
+        ? [
+            { id: "pwsh", name: "PowerShell 7", path: "C:\\Program Files\\PowerShell\\7\\pwsh.exe" },
+            { id: "powershell", name: "Windows PowerShell", path: "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" },
+            { id: "cmd", name: "Command Prompt", path: "C:\\Windows\\System32\\cmd.exe" },
+          ]
+        : [],
+    window_backdrop: () => (/Windows/.test(navigator.userAgent) ? "mica" : "vibrancy"),
     open_issue_page() {
       log.openedIssues = (log.openedIssues ?? 0) + 1;
     },

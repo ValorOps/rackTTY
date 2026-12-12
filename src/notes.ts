@@ -201,7 +201,7 @@ export function editNote(id: string, title: string, x: number, y: number, done?:
   });
   el.addEventListener("keydown", (e) => {
     e.stopPropagation(); // typing here never reaches the app's shortcuts
-    if (e.key === "Escape" || (e.key === "Enter" && e.metaKey)) {
+    if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
       e.preventDefault();
       close();
     }

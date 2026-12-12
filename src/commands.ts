@@ -1,5 +1,8 @@
 import { Terminal } from "@xterm/xterm";
 import { isInteractive } from "./interactive";
+import { parseOsc7 } from "./paths";
+
+export { parseOsc7 };
 
 /**
  * Where the shell is, from its OSC 133 markers (see the zsh shim in
@@ -99,16 +102,5 @@ export class CommandTracker {
         break;
       }
     }
-  }
-}
-
-/** The path from an OSC 7 "file://host/path" (percent-escapes decoded). */
-export function parseOsc7(data: string): string {
-  const m = /^file:\/\/[^/]*(\/.*)$/.exec(data);
-  if (!m) return "";
-  try {
-    return decodeURIComponent(m[1]);
-  } catch {
-    return m[1]; // a raw path with a stray %
   }
 }

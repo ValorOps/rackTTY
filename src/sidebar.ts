@@ -1,6 +1,10 @@
 import { DrawerSpec, Host, Layout, hostLabel, loadHosts, saveHosts } from "./hosts";
 import { Beat } from "./beat";
 import { settings } from "./settings";
+import { folderName, tildify } from "./paths";
+import { THIS_COMPUTER } from "./platform";
+
+export { folderName, tildify };
 import { noteFor, noteSummary, setNote, tintNote } from "./notes";
 
 /** What the terminal is connected to: the local shell or a saved host. */
@@ -254,7 +258,7 @@ export class Sidebar {
   localText(id: string): [string, string] {
     const path = this.folders.get(id);
     const fallback = this.extraLocals.find((l) => l.id === id)?.name ?? "Local shell";
-    if (!path) return [fallback, "this Mac"];
+    if (!path) return [fallback, THIS_COMPUTER];
     return [folderName(path), tildify(path)];
   }
 
@@ -496,13 +500,3 @@ export class Sidebar {
   }
 }
 
-/** /Users/name/x as ~/x, for display. */
-export function tildify(path: string): string {
-  return path.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
-}
-
-/** The last part of a path ("vormux"); "/" for the root. */
-export function folderName(path: string): string {
-  const parts = path.split("/").filter(Boolean);
-  return parts.length ? parts[parts.length - 1] : "/";
-}

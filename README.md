@@ -24,6 +24,7 @@ Status: early development, version 0.1.0. macOS first, Windows next. There is no
 ## Contents
 
 - [Build and run](#build-and-run)
+- [Windows](#windows)
 - [The sidebar: workspaces and hosts](#the-sidebar-workspaces-and-hosts)
 - [The heartbeat](#the-heartbeat)
 - [Panes](#panes)
@@ -82,6 +83,22 @@ npm run tauri build
 Output lands in `src-tauri/target/release/bundle/`.
 
 After pulling new changes, run `npm install` again in case a package was added.
+
+## Windows
+
+Vormux runs on Windows 10 and 11. Every push to `main` and every pull request builds the installers on GitHub Actions: open the **Windows build** run on the [Actions tab](https://github.com/ValorOps/Vormux/actions/workflows/windows.yml), and download **Vormux-Windows-installers** under Artifacts at the bottom of the run's page. The zip holds an `.exe` installer (installs for your user, no admin needed) and an `.msi`. The installers aren't signed yet, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**.
+
+What's different on Windows:
+
+- **Shell:** PowerShell 7 if it's installed, otherwise Windows PowerShell. Settings > Terminal > Shell switches to Command Prompt or WSL. PowerShell gets the same heartbeat and folder tracking as zsh, loaded after your profile with nothing written to disk. Command Prompt reports its folder only, and WSL has no integration yet.
+- **SSH** uses Windows' own OpenSSH client (`ssh.exe`) and your `%USERPROFILE%\.ssh\config`. As on the Mac, nothing is installed on your hosts.
+- **Shortcuts** use Ctrl+Shift where the Mac uses ⌘, because Ctrl with a letter belongs to the shell: Ctrl+Shift+P palette, Ctrl+Shift+D split right, Ctrl+Alt+Shift+D split down, Ctrl+Shift+B and Ctrl+Shift+\\ drawers, Ctrl+Shift+J scratch, Ctrl+Shift+F find, Ctrl+Shift+R rack view, Ctrl+Shift+S sidebar, Ctrl+, Settings, Ctrl+Shift+1 to 9 tools.
+- **Copy and paste** work like Windows Terminal: Ctrl+C copies when text is selected (and interrupts when nothing is), Ctrl+Shift+C copies, Ctrl+V and Ctrl+Shift+V paste.
+- **File Explorer and Properties** replace Finder and Get Info. **Keep Awake** asks Windows to stay awake the way a video player does. The sidebar uses Windows 11's Mica backdrop; on Windows 10 it's solid.
+- **Kept sessions** need tmux, which Windows doesn't have, so shells restart when Vormux reopens (their scrollback is shown again). Keeping them running through WSL may come later.
+- The heartbeat can't spot password prompts on Windows (ConPTY doesn't expose the terminal mode), so a `sudo` waiting for a password inside an SSH session reads as a quiet command.
+
+To build on Windows yourself: install the [Tauri prerequisites](https://tauri.app/start/prerequisites/) (Microsoft C++ Build Tools and WebView2, which Windows 11 already has), Rust and Node.js, then `npm install` and `npm run tauri build`.
 
 ## The sidebar: workspaces and hosts
 

@@ -9,6 +9,7 @@ import { hostLabel } from "./hosts";
 import { CommandTracker } from "./commands";
 import { BeatMonitor, BeatReading } from "./heartbeat";
 import { looksLikeSecretPrompt } from "./beat";
+import { isMac } from "./platform";
 
 export interface SessionEvents {
   /** The session's heartbeat changed. */
@@ -105,6 +106,27 @@ export class Session {
       const text = settings.copyOnSelect ? this.term.getSelection() : "";
       if (text) void navigator.clipboard?.writeText(text).catch(() => {});
     });
+    // Windows copy and paste (RKTTY-10), like Windows Terminal: Ctrl+C copies
+    // when text is selected (otherwise it interrupts, as usual), Ctrl+Shift+C
+    // copies, and Ctrl+V or Ctrl+Shift+V paste. On the Mac ⌘C and ⌘V already work.
+    if (!isMac) {
+      this.term.attachCustomKeyEventHandler((e) => {
+        if (!e.ctrlKey || e.altKey || e.metaKey) return true;
+        const selected = this.term.hasSelection();
+        if (e.code === "KeyC" && (e.shiftKey || selected)) {
+          if (e.type === "keydown" && selected) {
+            void navigator.clipboard?.writeText(this.term.getSelection()).catch(() => {});
+            if (!e.shiftKey) this.term.clearSelection();
+          }
+          e.preventDefault();
+          return false;
+        }
+        // Returning false without preventDefault lets the browser's own paste
+        // run, which xterm.js picks up (bracketed paste included).
+        if (e.code === "KeyV") return false;
+        return true;
+      });
+    }
     // FitAddon computes rows/cols from the element's pixel size.
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
@@ -239,6 +261,8 @@ export class Session {
         : null;
     invoke<number | { id: number; reattached: boolean; kept: boolean }>("pty_spawn", {
       target: sshTarget,
+      // Windows: the local shell picked in Settings (ignored elsewhere).
+      shell: settings.windowsShell,
       cwd: this.opts.cwd ?? null,
       persist: this.opts.persist && settings.keepSessions ? this.key : null,
       // The first start after launch shows the scrollback saved last time.

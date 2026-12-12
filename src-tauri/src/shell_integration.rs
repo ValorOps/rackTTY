@@ -359,6 +359,9 @@ mod tests {
 
     #[test]
     fn remote_other_shell_falls_back() {
+        if !Path::new("/bin/sh").exists() {
+            return;
+        }
         let out = run_remote("/bin/sh", &[], "echo plain-shell\n");
         assert!(out.contains("plain-shell"), "{out}");
     }

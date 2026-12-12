@@ -6,6 +6,7 @@
 import type { ITheme } from "@xterm/xterm";
 import { Theme, importedThemes, saveImported, themeById, uiVars } from "./themes";
 import { send } from "./settings-sync";
+import { DEFAULT_FONT, isWindows } from "./platform";
 
 export type CursorStyle = "block" | "bar" | "underline";
 
@@ -28,6 +29,8 @@ export interface Settings {
   scrollback: number;
   copyOnSelect: boolean;
   optionAsMeta: boolean;
+  /** Windows: the local shell ("auto", "pwsh", "powershell", "cmd", "wsl"). */
+  windowsShell: string;
   // Heartbeat
   quietSeconds: number;
   stuckSeconds: number;
@@ -56,7 +59,7 @@ export const DEFAULTS: Settings = {
   // Each theme's own accent (Charcoal's is macOS blue).
   accent: "theme",
   frost: 0.65,
-  fontFamily: "SF Mono",
+  fontFamily: DEFAULT_FONT,
   fontSize: 13,
   lineHeight: 1.15,
   cursorStyle: "block",
@@ -64,6 +67,7 @@ export const DEFAULTS: Settings = {
   scrollback: 10000,
   copyOnSelect: false,
   optionAsMeta: false,
+  windowsShell: "auto",
   quietSeconds: 5,
   stuckSeconds: 30,
   glow: true,
@@ -93,7 +97,9 @@ export const ACCENTS: Record<string, { name: string; dark: string; light: string
 };
 
 /** Terminal fonts offered (the first one installed is used). */
-export const FONTS = ["SF Mono", "Menlo", "Monaco", "JetBrains Mono", "Fira Code", "Cascadia Code", "Hack", "IBM Plex Mono", "Source Code Pro"];
+export const FONTS = isWindows
+  ? ["Cascadia Mono", "Cascadia Code", "Consolas", "Lucida Console", "JetBrains Mono", "Fira Code", "Hack", "IBM Plex Mono", "Source Code Pro"]
+  : ["SF Mono", "Menlo", "Monaco", "JetBrains Mono", "Fira Code", "Cascadia Code", "Hack", "IBM Plex Mono", "Source Code Pro"];
 
 const KEY = "racktty.settings";
 
@@ -200,7 +206,7 @@ export function xtermTheme(): ITheme {
 /** Terminal options from the settings, for new and open terminals. */
 export function terminalOptions() {
   return {
-    fontFamily: `"${settings.fontFamily}", "SF Mono", SFMono-Regular, Menlo, Monaco, monospace`,
+    fontFamily: `"${settings.fontFamily}", "SF Mono", SFMono-Regular, Menlo, Monaco, "Cascadia Mono", Consolas, monospace`,
     fontSize: settings.fontSize,
     lineHeight: settings.lineHeight,
     cursorStyle: settings.cursorStyle,

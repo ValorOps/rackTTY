@@ -13,7 +13,7 @@ import { hostLabel } from "./hosts";
 import { PaneEvents, PaneView, SIDES, SavedTile, Side, SplitDir, Tiles, Workspace, makeFloating, parking, unfloat } from "./panes";
 import { MenuItem, showInfo, showMenu } from "./menu";
 import { adoptSettings, applyAppearance, onSettingsChange, setSetting, settings } from "./settings";
-import { ACTIONS, actionFor, comboFor, comboLabel, hint } from "./shortcuts";
+import { ACTIONS, actionFor, comboFor, comboLabel, hint, toolDigit, toolKeyLabel } from "./shortcuts";
 import { editNote, noteColor, noteFor, noteSummary, onNoteChange } from "./notes";
 import { Command, Palette } from "./palette";
 import { Rack } from "./rack";
@@ -21,6 +21,7 @@ import { allThemes } from "./themes";
 import { receive, send } from "./settings-sync";
 import { limits } from "./beat";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { FILE_MANAGER, INFO_LABEL, THIS_COMPUTER, isMac, isWindows } from "./platform";
 
 const tilesEl = document.getElementById("tiles")!;
 const floatingLayer = document.getElementById("floating-panes")!;
@@ -145,13 +146,14 @@ function folderOf(ws: Workspace): string {
 }
 
 function revealFolder(dir: string): void {
-  invoke("reveal_folder", { path: dir }).catch((err) => alert(`Couldn't open ${tildify(dir)} in Finder: ${err}`));
+  invoke("reveal_folder", { path: dir }).catch((err) => alert(`Couldn't open ${tildify(dir)} in ${FILE_MANAGER}: ${err}`));
 }
 
 function folderInfo(dir: string): void {
   invoke("folder_info", { path: dir }).catch((err) =>
     alert(
-      `Couldn't show Get Info for ${tildify(dir)}: ${err}\n\nIf macOS asked whether Vormux may control Finder, allow it in System Settings > Privacy & Security > Automation.`,
+      `Couldn't show ${INFO_LABEL} for ${tildify(dir)}: ${err}` +
+        (isMac ? "\n\nIf macOS asked whether Vormux may control Finder, allow it in System Settings > Privacy & Security > Automation." : ""),
     ),
   );
 }
@@ -448,7 +450,7 @@ function entryMenu(target: Target, x: number, y: number): void {
   items.push("-", { label: noteFor(key) ? "Edit Note…" : "Add Note…", action: () => openNote(key, { x, y }) });
   const dir = target.kind === "local" ? (ws ? folderOf(ws) : sidebar.folderOf(key)) : "";
   if (dir) {
-    items.push("-", { label: "Show in Finder", action: () => revealFolder(dir) }, { label: "Get Info", action: () => folderInfo(dir) });
+    items.push("-", { label: `Show in ${FILE_MANAGER}`, action: () => revealFolder(dir) }, { label: INFO_LABEL, action: () => folderInfo(dir) });
   }
   showMenu(x, y, items);
 }
@@ -519,7 +521,7 @@ function toggleTool(tool: Tool): void {
   }
   if (f && floatShown === f.session) return hideFloat();
   if (!f) {
-    const whereName = onHost ? ws.main.name : "this Mac";
+    const whereName = onHost ? ws.main.name : THIS_COMPUTER;
     f = {
       tool,
       session: new Session(onHost ? target : { kind: "local" }, floatBody, events, {
@@ -535,8 +537,8 @@ function toggleTool(tool: Tool): void {
   showFloat(
     f.session,
     tool.name,
-    f.session.target.kind === "host" ? `on ${f.session.target.host.name}` : "on this Mac",
-    tool.key ? `⌘⌥${tool.key}` : "",
+    f.session.target.kind === "host" ? `on ${f.session.target.host.name}` : `on ${THIS_COMPUTER}`,
+    tool.key ? toolKeyLabel(tool.key) : "",
   );
 }
 
@@ -723,9 +725,9 @@ window.addEventListener(
     if (palette.isOpen && action !== "palette") return;
     if (action) {
       actions[action]?.();
-    } else if (e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
-      // ⌘⌥1–9: tool floats.
-      const tool = toolForKey(tools, Number(e.code.slice(5)));
+    } else if (toolDigit(e)) {
+      // ⌘⌥1–9 (Ctrl+Shift+1–9 on Windows): tool floats.
+      const tool = toolForKey(tools, toolDigit(e));
       if (!tool) return;
       toggleTool(tool);
     } else {
@@ -800,10 +802,10 @@ function paletteCommands(): Command[] {
     }
     out.push({ group: "Action", title: "End this session", run: () => close(ws.key) });
     const dir = folderOf(ws);
-    if (dir) out.push({ group: "Action", title: "Show this folder in Finder", run: () => revealFolder(dir) });
+    if (dir) out.push({ group: "Action", title: `Show this folder in ${FILE_MANAGER}`, run: () => revealFolder(dir) });
   }
   for (const t of tools) {
-    out.push({ group: "Tool", title: t.name, detail: t.command, keys: t.key ? `⌘⌥${t.key}` : "", run: () => toggleTool(t) });
+    out.push({ group: "Tool", title: t.name, detail: t.command, keys: t.key ? toolKeyLabel(t.key) : "", run: () => toggleTool(t) });
   }
   for (const th of allThemes()) {
     out.push({ group: "Theme", title: th.name, detail: th.dark ? "dark" : "light", run: () => setSetting("theme", th.id) });
@@ -822,15 +824,23 @@ function togglePalette(): void {
 
 // ---- title bars ----
 
-/** The local shell's name ("zsh"), shown while a local pane is idle. */
-let shellName = "zsh";
-invoke<string>("shell_name").then(
-  (n) => {
-    shellName = n;
-    paintTitles();
-  },
-  () => {},
-);
+/** The local shell's name ("zsh", "pwsh"), shown while a local pane is idle. */
+let shellName = isWindows ? "pwsh" : "zsh";
+let shellAsked = "";
+function refreshShellName(): void {
+  // Windows: the shell picked in Settings > Terminal.
+  if (shellAsked === settings.windowsShell) return;
+  shellAsked = settings.windowsShell;
+  invoke<string>("shell_name", { shell: settings.windowsShell }).then(
+    (n) => {
+      shellName = n;
+      paintTitles();
+    },
+    () => {},
+  );
+}
+refreshShellName();
+onSettingsChange(refreshShellName);
 
 /**
  * Each pane's title bar, like a Mac terminal tab: what is running (the
@@ -1002,9 +1012,15 @@ function applySettings(): void {
 }
 onSettingsChange(applySettings);
 
-// Vibrancy (the frosted sidebar) only exists in the Mac app.
-if ("__TAURI_INTERNALS__" in window && /Mac/.test(navigator.userAgent)) {
-  document.documentElement.classList.add("vibrant");
+// The see-through sidebar: macOS vibrancy, or Mica on Windows 11. Elsewhere
+// (Windows 10, the browser preview) the window stays opaque.
+document.documentElement.classList.toggle("mac", isMac);
+document.documentElement.classList.toggle("win", isWindows);
+if ("__TAURI_INTERNALS__" in window) {
+  invoke<string>("window_backdrop").then(
+    (b) => document.documentElement.classList.toggle("vibrant", b !== "none"),
+    () => {},
+  );
 }
 
 // ---- the rest of the app ----

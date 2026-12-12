@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { THIS_COMPUTER } from "./platform";
 
 /**
  * Keep Awake (RKTTY-42), from the button at the foot of the sidebar. Clicking
@@ -16,9 +17,9 @@ const STORE = "racktty.keepAwake";
 /** Short label beside the cup icon; off shows the icon alone. */
 const LABEL: Record<AwakeMode, string> = { off: "", on: "Awake", running: "While running" };
 const TIP: Record<AwakeMode, string> = {
-  off: "Keep this Mac awake: off. Click to keep it awake while Vormux is open.",
-  on: "Keeping this Mac awake while Vormux is open. Click for: only while commands run.",
-  running: "Keeping this Mac awake while any command runs. Click to turn off.",
+  off: `Keep ${THIS_COMPUTER} awake: off. Click to keep it awake while Vormux is open.`,
+  on: `Keeping ${THIS_COMPUTER} awake while Vormux is open. Click for: only while commands run.`,
+  running: `Keeping ${THIS_COMPUTER} awake while any command runs. Click to turn off.`,
 };
 
 export class KeepAwake {
