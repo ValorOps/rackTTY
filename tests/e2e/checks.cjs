@@ -531,4 +531,138 @@ module.exports["design themes bring their own accent"] = async (page) => {
   await cssVar(page, "--accent", "#ff2d55"); // Paper Mono is light
 };
 
+module.exports["sticky notes pin to hosts and workspaces"] = async (page) => {
+  // Add one from the right-click menu.
+  await entry(page, "h1").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Add Note…" }).click();
+  const area = page.locator(".note-card .note-text");
+  await area.fill("UPS on circuit B\nDon't reboot before 6 PM");
+  await page.keyboard.press("Escape");
+  await page.locator(".note-card").waitFor({ state: "detached" });
+  // The sidebar shows its first line; the rest is in the tooltip.
+  const note = entry(page, "h1").locator(".host-note");
+  assert.equal(await note.locator(".host-note-text").textContent(), "UPS on circuit B");
+  assert.match(await note.getAttribute("title"), /6 PM/);
+  // The pane's title bar shows it once the host is open.
+  await entry(page, "h1").click();
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-note-text").textContent === "UPS on circuit B");
+  // Typing in a note never triggers shortcuts or reaches the shell.
+  await page.locator(".pane-view.focused .pane-note").click();
+  await area.press("Meta+d");
+  assert.equal(await page.locator("#tiles .pane-view").count(), 1);
+  await page.keyboard.press("Escape");
+  // Kept after a restart, on a workspace too.
+  await entry(page, "local").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Add Note…" }).click();
+  await area.fill("staging checkout");
+  await page.mouse.click(600, 400);
+  await page.locator(".note-card").waitFor({ state: "detached" });
+  await page.reload();
+  await page.waitForSelector(".term:not([hidden]) .xterm");
+  assert.equal(await entry(page, "local").locator(".host-note-text").textContent(), "staging checkout");
+  await page.waitForSelector('.host[data-id="h1"] .host-note:not([hidden])');
+  // Delete Note removes it.
+  await entry(page, "h1").locator(".host-note").click();
+  await page.locator(".note-card .note-delete").click();
+  await page.waitForFunction(() => document.querySelector('.host[data-id="h1"] .host-note').hidden);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("racktty.notes")).h1), undefined);
+};
+
+module.exports["command palette jumps to hosts, themes and actions"] = async (page) => {
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Meta+k");
+  const input = page.locator(".palette-input");
+  await input.waitFor();
+  // A host by a few letters.
+  await page.keyboard.type("pve");
+  assert.equal(await page.locator(".palette-item.active .palette-title").textContent(), "pve-01");
+  await page.keyboard.press("Enter");
+  await page.locator("#palette").waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-name").textContent === "pve-01");
+  // A theme.
+  await page.keyboard.press("Meta+k");
+  await page.keyboard.type("dracula");
+  await page.keyboard.press("Enter");
+  await cssVar(page, "--bg", "#282a36");
+  // An action, picked with the arrow keys; its shortcut is shown.
+  await page.keyboard.press("Meta+k");
+  await page.keyboard.type("split");
+  const titles = await page.locator(".palette-item .palette-title").allTextContents();
+  assert.ok(titles.length >= 2 && titles.every((t) => /split|pane/i.test(t)), titles.join(" | "));
+  assert.equal(await page.locator(".palette-item", { hasText: "split below" }).locator("kbd").textContent(), "⇧⌘D");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+  // Esc closes it and the terminal has the keyboard again; other shortcuts are off while it's open.
+  await page.keyboard.press("Meta+k");
+  await page.keyboard.type("zzzz-nothing");
+  await page.locator(".palette-empty").waitFor();
+  await page.keyboard.press("Meta+d");
+  assert.equal(await page.locator("#tiles .pane-view").count(), 2);
+  await page.keyboard.press("Escape");
+  await page.locator("#palette").waitFor({ state: "hidden" });
+  await page.keyboard.type("echo back");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .term:not([hidden]) .xterm-rows").innerText.includes("back"));
+  // ⌘K again closes it.
+  await page.keyboard.press("Meta+k");
+  await input.waitFor();
+  await page.keyboard.press("Meta+k");
+  await page.locator("#palette").waitFor({ state: "hidden" });
+};
+
+module.exports["shortcuts can be remapped in settings"] = async (page) => {
+  const s = await openSettings(page, "key");
+  await s.locator(".settings-tab", { hasText: "Shortcuts" }).click();
+  const key = (id) => s.locator(`.shortcut-key[data-action="${id}"]`);
+  assert.equal(await key("scratch").textContent(), "⌘J");
+  // One that's taken is refused, with the reason.
+  await key("scratch").click();
+  assert.equal(await key("scratch").textContent(), "Press keys…");
+  await s.keyboard.press("Meta+d");
+  await s.locator(".settings-row.has-error", { hasText: "Already used" }).waitFor();
+  assert.equal(await key("scratch").textContent(), "⌘J");
+  // A plain letter is refused too.
+  await key("scratch").click();
+  await s.keyboard.press("j");
+  await s.locator(".settings-row.has-error", { hasText: "Include ⌘ or ⌃" }).waitFor();
+  // Esc cancels recording without closing the window.
+  await key("scratch").click();
+  await s.keyboard.press("Escape");
+  assert.equal(await key("scratch").textContent(), "⌘J");
+  // A free one is taken, and the main window follows.
+  await key("scratch").click();
+  await s.keyboard.press("Meta+Shift+j");
+  await s.waitForFunction(() => document.querySelector('.shortcut-key[data-action="scratch"]').textContent === "⇧⌘J");
+  await page.waitForFunction(() => document.getElementById("scratch-btn").title.includes("⇧⌘J"));
+  await page.bringToFront();
+  await page.keyboard.press("Meta+j");
+  await page.waitForTimeout(150);
+  assert.ok(await page.locator("#float").isHidden());
+  await page.keyboard.press("Meta+Shift+j");
+  await page.locator("#float:not([hidden])").waitFor();
+  await page.keyboard.press("Meta+Shift+j");
+  await page.locator("#float").waitFor({ state: "hidden" });
+  // Delete removes a shortcut; Reset brings the default back.
+  await key("find").click();
+  await s.keyboard.press("Backspace");
+  await s.waitForFunction(() => document.querySelector('.shortcut-key[data-action="find"]').textContent === "None");
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem("racktty.settings")).keys.find === "");
+  await page.keyboard.press("Meta+f");
+  await page.waitForTimeout(150);
+  assert.ok(await page.locator("#find-bar").isHidden());
+  await s.locator(".settings-row", { hasText: "Find in scrollback" }).locator(".settings-button").click();
+  await s.waitForFunction(() => document.querySelector('.shortcut-key[data-action="find"]').textContent === "⌘F");
+  // Kept after a restart; Reset All clears them.
+  await page.reload();
+  await page.waitForSelector(".term:not([hidden]) .xterm");
+  await page.waitForTimeout(200);
+  await page.keyboard.press("Meta+Shift+j");
+  await page.locator("#float:not([hidden])").waitFor();
+  await page.keyboard.press("Meta+Shift+j");
+  await s.locator(".settings-row", { hasText: "Reset all shortcuts" }).locator("button").click();
+  await page.waitForFunction(() => document.getElementById("scratch-btn").title.includes("(⌘J)"));
+};
+
 module.exports.helpers = { type, enter, entry, screen };

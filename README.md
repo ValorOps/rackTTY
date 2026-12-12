@@ -113,9 +113,16 @@ The gear at the top right of the sidebar (or **⌘,**) opens Settings in its own
 - **Heartbeat:** when the line turns amber and red, the sidebar glow, and which events need you.
 - **Remote Hosts:** default user and command tracking for new hosts, import from `~/.ssh/config`.
 - **Workspaces:** reopen where you left off, and whether new shells start at home or in the current folder.
-- **Shortcuts** and **About** (version, Report an Issue).
+- **Shortcuts:** click a shortcut and press the new keys to change it. Esc cancels, Delete removes it, Reset brings the default back. A shortcut needs ⌘ or ⌃, and one that's already taken is refused.
+- **About:** version, Report an Issue.
 
 Theme palettes are MIT licensed; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## Command palette and sticky notes
+
+**⌘K** opens the command palette: type a few letters to jump to a host or workspace, switch theme, open a Settings page, or run any action (splits, drawers, tools, Keep Awake). Arrow keys and Return pick; Esc closes.
+
+Right-click a host or workspace and choose **Add Note…** to pin a sticky note to it ("UPS on circuit B"). Its first line shows under the entry in the sidebar and in the pane's title bar; click it to read or edit. Notes are kept on this Mac only and are searched by the palette.
 
 ## Panes
 
@@ -146,7 +153,7 @@ Drawers belong to the host you're on, keep running while closed, and have their 
 
 ```bash
 cd src-tauri && cargo test   # Rust unit tests (probe, ssh command line, shell integration)
-npm test                     # heartbeat state machine and command classification tests
+npm test                     # heartbeat, command classification and palette search tests
 npx tsc --noEmit             # frontend type check
 node tests/e2e/run.cjs       # UI checks in Chromium against a fake backend (needs Playwright)
 ```

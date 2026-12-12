@@ -1,6 +1,7 @@
 import { DrawerSpec, Host, Layout, hostLabel, loadHosts, saveHosts } from "./hosts";
 import { Beat } from "./beat";
 import { settings } from "./settings";
+import { noteFor, noteSummary, setNote } from "./notes";
 
 /** What the terminal is connected to: the local shell or a saved host. */
 export type Target =
@@ -21,6 +22,8 @@ export interface SidebarOptions {
   onRender?: () => void;
   /** Right-click on an entry. */
   onContextMenu?: (target: Target, x: number, y: number) => void;
+  /** Click on an entry's sticky note. */
+  onNote?: (id: string, anchor: HTMLElement) => void;
 }
 
 /** A session's heartbeat as shown around its sidebar entry. */
@@ -138,6 +141,7 @@ export class Sidebar {
   }
 
   removeLocal(id: string): void {
+    setNote(id, ""); // its note goes with it
     this.folders.delete(id);
     this.extraLocals = this.extraLocals.filter((l) => l.id !== id);
     this.saveWorkspaces();
@@ -226,8 +230,27 @@ export class Sidebar {
     this.paintGlow(li);
   }
 
+  /** Redraw an entry's sticky note after it changed. */
+  paintNote(id: string): void {
+    const li = this.entryFor(id);
+    const el = li?.querySelector<HTMLElement>(".host-note");
+    if (!li || !el) return;
+    const note = noteFor(id);
+    el.hidden = !note;
+    el.querySelector(".host-note-text")!.textContent = noteSummary(id);
+    el.title = note;
+    el.setAttribute("aria-label", note ? `Note: ${note}` : "Note");
+    li.classList.toggle("has-note", !!note);
+  }
+
+  /** The name shown for an entry ("rackTTY", "R630"). */
+  labelOf(id: string): string {
+    const h = this.hosts.find((x) => x.id === id);
+    return h ? h.name : this.localText(id)[0];
+  }
+
   /** Name and second line of a local shell's entry. */
-  private localText(id: string): [string, string] {
+  localText(id: string): [string, string] {
     const path = this.folders.get(id);
     const fallback = this.extraLocals.find((l) => l.id === id)?.name ?? "Local shell";
     if (!path) return [fallback, "this Mac"];
@@ -317,7 +340,17 @@ export class Sidebar {
     const a = document.createElement("span");
     a.className = "host-addr";
     a.textContent = addr;
-    text.append(n, a);
+    // The sticky note, when there is one: its first line, the rest on hover.
+    const note = document.createElement("button");
+    note.type = "button";
+    note.className = "host-note";
+    note.hidden = true;
+    note.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.75h10v6.5l-3.75 4H3z" /><path d="M9.25 13.25v-4H13" /></svg><span class="host-note-text"></span>';
+    note.addEventListener("click", (e) => {
+      e.stopPropagation(); // don't also connect
+      this.opts.onNote?.(id, note);
+    });
+    text.append(n, a, note);
 
     // Close the session (shown on hover while one is open).
     const close = document.createElement("button");
@@ -331,6 +364,14 @@ export class Sidebar {
 
     li.append(badge, text, close);
     li.dataset.addr = addr;
+    const noteText = noteFor(id);
+    if (noteText) {
+      note.hidden = false;
+      note.querySelector(".host-note-text")!.textContent = noteSummary(id);
+      note.title = noteText;
+      note.setAttribute("aria-label", `Note: ${noteText}`);
+      li.classList.add("has-note");
+    }
     li.classList.toggle("needs-you", this.needsYou.has(id));
     this.paintGlow(li);
     li.classList.toggle("shown", this.shown.has(id));
@@ -415,7 +456,10 @@ export class Sidebar {
       return;
     }
     const id = this.editing.id;
-    if (await this.persist(this.hosts.filter((h) => h.id !== id))) this.dialog.close();
+    if (await this.persist(this.hosts.filter((h) => h.id !== id))) {
+      setNote(id, ""); // its note goes with it
+      this.dialog.close();
+    }
   }
 
   /** The Drawers section of the dialog; null when nothing is set. */

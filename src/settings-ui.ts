@@ -7,21 +7,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { ACCENTS, FONTS, Settings, activeTheme, setSetting, settings, settingsRefresh, shareSettings } from "./settings";
+import { ACTIONS, comboFor, comboLabel, comboOf, comboProblem } from "./shortcuts";
 import { BUILT_IN, Theme, allThemes, importedThemes, parseThemeFile, saveImported } from "./themes";
 
 type Section = { id: string; title: string; build: (body: HTMLElement) => void };
-
-const SHORTCUTS: [string, string][] = [
-  ["⌘D", "New local shell in a split to the right"],
-  ["⌘⇧D", "New local shell in a split below"],
-  ["⌘B", "Bottom drawer (open, go to, close)"],
-  ["⌘\\", "Right drawer (open, go to, close)"],
-  ["⌘J", "Scratch shell"],
-  ["⌘F", "Find in scrollback"],
-  ["⌘⌥1–9", "Tools"],
-  ["⌃⌘S", "Hide or show the sidebar"],
-  ["⌘,", "Settings"],
-];
 
 const ISSUES_URL = "https://github.com/ValorOps/rackTTY/issues/new";
 
@@ -57,7 +46,19 @@ export class SettingsPanel {
     this.render();
   }
 
+  /** True while the controls are being redrawn (which blurs the old ones). */
+  private drawing = false;
+
   private render(): void {
+    this.drawing = true;
+    try {
+      this.draw();
+    } finally {
+      this.drawing = false;
+    }
+  }
+
+  private draw(): void {
     const head = document.createElement("div");
     head.className = "settings-title";
     head.setAttribute("data-tauri-drag-region", "");
@@ -293,13 +294,117 @@ export class SettingsPanel {
     );
   }
 
+  /** The action whose shortcut is being recorded, if any. */
+  recording: string | null = null;
+  /** Why the last recorded keys were refused, shown under that row. */
+  private keyError: { id: string; text: string } | null = null;
+
   private shortcuts(b: HTMLElement): void {
     const g = group(b, "Keyboard shortcuts");
-    for (const [keys, what] of SHORTCUTS) {
-      const k = document.createElement("kbd");
-      k.textContent = keys;
-      g.append(row(what, "", k));
+    for (const a of ACTIONS) {
+      const combo = comboFor(a.id);
+      const changed = combo !== a.combo;
+      const controls = document.createElement("span");
+      controls.className = "shortcut-controls";
+      const key = document.createElement("button");
+      key.type = "button";
+      key.className = "shortcut-key";
+      key.dataset.action = a.id;
+      const recording = this.recording === a.id;
+      key.classList.toggle("recording", recording);
+      key.classList.toggle("unset", !combo && !recording);
+      key.textContent = recording ? "Press keys…" : combo ? comboLabel(combo) : "None";
+      key.title = recording ? "Esc cancels, Delete removes the shortcut" : "Click, then press the new keys";
+      key.setAttribute("aria-label", `${a.title}: ${combo ? comboLabel(combo) : "no shortcut"}. Change`);
+      key.addEventListener("click", (e) => {
+        e.preventDefault();
+        this.keyError = null;
+        this.recording = recording ? null : a.id;
+        this.render();
+        this.body.querySelector<HTMLElement>(`.shortcut-key[data-action="${a.id}"]`)?.focus();
+      });
+      key.addEventListener("keydown", (e) => this.recordKey(a.id, e));
+      key.addEventListener("blur", () => {
+        // Leaving the button cancels (not when a redraw replaced it).
+        if (this.recording !== a.id || this.drawing) return;
+        this.recording = null;
+        this.render();
+      });
+      controls.append(key);
+      if (changed) {
+        const reset = button("Reset", () => {
+          this.keyError = null;
+          this.setKey(a.id, null);
+        });
+        reset.title = `Back to ${comboLabel(a.combo)}`;
+        controls.append(reset);
+      }
+      const r = row(a.title, this.keyError?.id === a.id ? this.keyError.text : "", controls);
+      r.classList.toggle("has-error", this.keyError?.id === a.id);
+      g.append(r);
     }
+    const fixed = document.createElement("kbd");
+    fixed.textContent = "⌘⌥1–9";
+    g.append(row("Tools", "Set per tool in the Tools list", fixed));
+    if (Object.keys(settings.keys).length) {
+      const all = group(b, "Defaults");
+      all.append(
+        row(
+          "Reset all shortcuts",
+          "",
+          button("Reset All", () => {
+            this.keyError = null;
+            setSetting("keys", {});
+            this.render();
+          }),
+        ),
+      );
+    }
+  }
+
+  /** A key pressed while recording a shortcut for `id`. */
+  private recordKey(id: string, e: KeyboardEvent): void {
+    if (this.recording !== id) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const bare = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+    if (bare && e.key === "Escape") {
+      this.recording = null;
+      this.keyError = null;
+      return this.refocus(id);
+    }
+    if (bare && (e.key === "Backspace" || e.key === "Delete")) {
+      this.recording = null;
+      this.keyError = null;
+      this.setKey(id, "");
+      return this.refocus(id);
+    }
+    const combo = comboOf(e);
+    if (!combo) return; // only modifiers so far
+    const problem = comboProblem(id, combo);
+    this.recording = null;
+    if (problem) {
+      this.keyError = { id, text: problem };
+      return this.refocus(id);
+    }
+    this.keyError = null;
+    this.setKey(id, combo);
+    this.refocus(id);
+  }
+
+  /** Save a shortcut: a combo, "" for none, or null for the default. */
+  private setKey(id: string, combo: string | null): void {
+    const keys = { ...settings.keys };
+    const def = ACTIONS.find((a) => a.id === id)?.combo;
+    if (combo === null || combo === def) delete keys[id];
+    else keys[id] = combo;
+    setSetting("keys", keys);
+    this.render();
+  }
+
+  private refocus(id: string): void {
+    this.render();
+    this.body.querySelector<HTMLElement>(`.shortcut-key[data-action="${id}"]`)?.focus();
   }
 
   private about(b: HTMLElement): void {

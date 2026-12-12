@@ -42,6 +42,9 @@ export interface Settings {
   // Workspaces
   reopenLast: boolean;
   newShellIn: "home" | "current";
+  // Shortcuts
+  /** Changed shortcuts: action id to combo ("" for none). See shortcuts.ts. */
+  keys: Record<string, string>;
 }
 
 export const DEFAULTS: Settings = {
@@ -70,6 +73,7 @@ export const DEFAULTS: Settings = {
   trackCommands: true,
   reopenLast: true,
   newShellIn: "home",
+  keys: {},
 };
 
 /** macOS accent colors (dark, light). */
@@ -94,7 +98,16 @@ const KEY = "racktty.settings";
 function merge(out: Settings, from: Partial<Settings>): Settings {
   for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) {
     // Keep only values of the right type, so an old or damaged entry can't break anything.
-    if (from[k] !== undefined && typeof from[k] === typeof DEFAULTS[k]) (out as unknown as Record<string, unknown>)[k] = from[k];
+    if (from[k] === undefined || typeof from[k] !== typeof DEFAULTS[k]) continue;
+    if (k === "keys") {
+      const keys: Record<string, string> = {};
+      if (from.keys && !Array.isArray(from.keys)) {
+        for (const [id, combo] of Object.entries(from.keys)) if (typeof combo === "string") keys[id] = combo;
+      }
+      out.keys = keys;
+      continue;
+    }
+    (out as unknown as Record<string, unknown>)[k] = from[k];
   }
   return out;
 }
