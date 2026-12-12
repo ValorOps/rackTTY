@@ -14,7 +14,7 @@ export interface Command {
 
 /**
  * How well one word of a query matches `text`. Its letters must appear in
- * order and close together, so "pve" finds "pve-01" and "splt" finds
+ * order and close together, so "db1" finds "db-01" and "splt" finds
  * "split", but letters scattered over a whole title don't count. Higher is
  * better; -1 = no match.
  */

@@ -5,11 +5,11 @@ import { type Command, filterCommands, fuzzyScore } from "../src/palette.ts";
 const cmd = (group: string, title: string, detail = ""): Command => ({ group, title, detail, run: () => {} });
 
 test("letters must be close together", () => {
-  assert.ok(fuzzyScore("pve", "pve-01") > 0);
+  assert.ok(fuzzyScore("db1", "db-01") > 0);
   assert.ok(fuzzyScore("splt", "split below") > 0);
   // s-p-l-i-t are all in here, but scattered.
   assert.equal(fuzzyScore("split", "theme rosé pine dawn light"), -1);
-  assert.equal(fuzzyScore("xyz", "pve-01"), -1);
+  assert.equal(fuzzyScore("xyz", "db-01"), -1);
 });
 
 test("every word of the query must match", () => {
@@ -18,8 +18,8 @@ test("every word of the query must match", () => {
 });
 
 test("title matches come before detail matches, exact starts first", () => {
-  const list = [cmd("Host", "R630", "root@192.168.8.30"), cmd("Theme", "Nord", "dark"), cmd("Host", "nas", "10.0.0.40 · rack north")];
+  const list = [cmd("Host", "web-01", "root@192.0.2.30"), cmd("Theme", "Nord", "dark"), cmd("Host", "nas", "198.51.100.40 · rack north")];
   assert.deepEqual(filterCommands(list, "nor").map((c) => c.title), ["Nord", "nas"]);
-  assert.deepEqual(filterCommands(list, "192").map((c) => c.title), ["R630"]);
+  assert.deepEqual(filterCommands(list, "192").map((c) => c.title), ["web-01"]);
   assert.equal(filterCommands(list, "").length, 3);
 });

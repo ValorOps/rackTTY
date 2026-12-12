@@ -214,7 +214,7 @@ export class Sidebar {
 
   /**
    * A local shell moved to another folder: name its entry after the folder
-   * ("rackTTY"), with the path below (~/claude/rackTTY).
+   * ("vormux"), with the path below (~/code/vormux).
    */
   setFolder(id: string, path: string): void {
     if ((this.folders.get(id) ?? "") === path) return;
@@ -244,7 +244,7 @@ export class Sidebar {
     li.classList.toggle("has-note", !!note);
   }
 
-  /** The name shown for an entry ("rackTTY", "R630"). */
+  /** The name shown for an entry ("vormux", "web-01"). */
   labelOf(id: string): string {
     const h = this.hosts.find((x) => x.id === id);
     return h ? h.name : this.localText(id)[0];
@@ -501,7 +501,7 @@ export function tildify(path: string): string {
   return path.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
 }
 
-/** The last part of a path ("rackTTY"); "/" for the root. */
+/** The last part of a path ("vormux"); "/" for the root. */
 export function folderName(path: string): string {
   const parts = path.split("/").filter(Boolean);
   return parts.length ? parts[parts.length - 1] : "/";

@@ -73,10 +73,10 @@ test("a remote password prompt is waiting, not stuck", () => {
 });
 
 test("recognizes secret prompts", () => {
-  for (const p of ["Password: ", "[sudo] password for dillan: ", "Enter passphrase for key '/root/.ssh/id_ed25519': ", "Enter PIN: "]) {
+  for (const p of ["Password: ", "[sudo] password for alex: ", "Enter passphrase for key '/root/.ssh/id_ed25519': ", "Enter PIN: "]) {
     assert.equal(looksLikeSecretPrompt(p), true, p);
   }
-  for (const p of ["$ ", "Changing password succeeded.", "root@pve:~# echo password: done", "Spinning: 50%"]) {
+  for (const p of ["$ ", "Changing password succeeded.", "root@db:~# echo password: done", "Spinning: 50%"]) {
     assert.equal(looksLikeSecretPrompt(p), false, p);
   }
 });

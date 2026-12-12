@@ -239,8 +239,8 @@ mod tests {
     fn reads_hosts_and_their_settings() {
         let hosts = parse_str(
             "# lab\n\
-             Host r630\n\
-             \x20 HostName 192.168.8.30\n\
+             Host web-01\n\
+             \x20 HostName 192.0.2.30\n\
              \x20 User root\n\
              Host jump-fw fw\n\
              \x20 hostname=fw.example.net\n\
@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(
             hosts,
             vec![
-                h("r630", "192.168.8.30", "root", 22),
+                h("web-01", "192.0.2.30", "root", 22),
                 h("jump-fw", "fw.example.net", "", 2222),
                 h("fw", "fw.example.net", "", 2222),
             ]
@@ -262,7 +262,7 @@ mod tests {
     #[test]
     fn skips_wildcards_and_match_blocks() {
         let hosts = parse_str(
-            "Host *.lan !bad nas\n  User admin\nMatch host foo\n  User ignored\nHost 10.0.0.?\n  User x\n",
+            "Host *.lan !bad nas\n  User admin\nMatch host foo\n  User ignored\nHost 198.51.100.?\n  User x\n",
         );
         assert_eq!(hosts, vec![h("nas", "", "admin", 22)]);
     }
