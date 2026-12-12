@@ -18,7 +18,7 @@ p{font-size:25px;color:#b3a9a7;margin:26px 0 0;line-height:1.4}
 .s img{width:100%;display:block}
 </style></head><body><div class="g"></div>
 <div class="t"><div class="b"><img src="file://${pub}/assets/icon-256.png">Vormux</div>
-<h1>Every session has a pulse.</h1><p>See which host is busy, quiet or stuck without switching to it.</p></div>
+<h1>Every session has a pulse.</h1><p>A host-first terminal for sysadmins and netadmins and devs alike.</p></div>
 <div class="s"><img src="file://${pub}/assets/shots/hero-1440.webp"></div><div class="u">vormux.app</div></body></html>`;
 (async () => {
   const b = await chromium.launch();

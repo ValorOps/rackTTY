@@ -154,7 +154,7 @@ kbd { font-size: .82em; padding: .1em .45em; border-radius: 5px; border: 1px sol
 .tag { display: inline-flex; align-items: center; gap: .55rem; font-size: .78rem; color: var(--ink-soft); border: 1px solid var(--hairline-strong); border-radius: 999px; padding: .4rem .9rem; background: color-mix(in oklab, var(--surface) 70%, transparent); }
 .tag .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--hb-active); box-shadow: 0 0 0 3px color-mix(in oklab, var(--hb-active) 22%, transparent); }
 .hero h1 { font-size: var(--t-hero); line-height: .98; margin-top: 1.6rem; font-weight: 700; letter-spacing: -0.05em; }
-.lede { font-size: var(--t-lg); color: var(--ink-soft); max-width: 40ch; margin: 1.5rem auto 0; line-height: 1.5; }
+.lede { font-size: var(--t-lg); color: var(--ink-soft); max-width: 58ch; margin: 1.5rem auto 0; line-height: 1.5; }
 .ctas { display: flex; gap: .75rem; justify-content: center; margin-top: 2.2rem; flex-wrap: wrap; }
 .fine { font-size: .75rem; color: var(--ink-dim); margin-top: 1.1rem; }
 
