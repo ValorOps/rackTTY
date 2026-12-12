@@ -39,6 +39,7 @@ Status: early development, version 0.1.0, for macOS and Windows. Download it fro
 - [Where your data lives](#where-your-data-lives)
 - [Turning shell integration off](#turning-shell-integration-off)
 - [Development](#development)
+- [Code signing policy](#code-signing-policy)
 - [License](#license)
 
 ## Build and run
@@ -88,7 +89,7 @@ To publish a release: set the version in `package.json`, `src-tauri/Cargo.toml` 
 
 ## Windows
 
-Vormux runs on Windows 10 and 11. Every push to `main` and every pull request builds the installers on GitHub Actions: open the **Windows build** run on the [Actions tab](https://github.com/ValorOps/Vormux/actions/workflows/windows.yml), and download **Vormux-Windows-installers** under Artifacts at the bottom of the run's page. The zip holds an `.exe` installer (installs for your user, no admin needed) and an `.msi`. The installers aren't signed yet, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**.
+Vormux runs on Windows 10 and 11. Download the `.exe` installer (installs for your user, no admin needed) or the `.msi` from the [latest release](https://github.com/ValorOps/Vormux/releases/latest). Every push to `main` and every pull request also builds the installers on GitHub Actions: open the **Windows build** run on the [Actions tab](https://github.com/ValorOps/Vormux/actions/workflows/windows.yml) and download **Vormux-Windows-installers** under Artifacts. The installers aren't signed yet, so Windows SmartScreen warns the first time: choose **More info**, then **Run anyway**. Signing through the SignPath Foundation is in progress; see the [code signing policy](#code-signing-policy).
 
 What's different on Windows:
 
@@ -301,6 +302,10 @@ src-tauri/           Rust backend (Tauri app, PTY handling)
   icons/             app icon set (source: icon.svg)
   tauri.conf.json    window and bundle config
 ```
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). Vormux has applied, and Windows releases are unsigned until the application is approved. Team roles, what gets signed and the privacy policy are in [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
 
 ## License
 
