@@ -11,8 +11,8 @@
 
   const state = {
     hosts: [
-      { id: "h1", name: "R630", host: "192.168.8.30", port: 22, user: "root", shellIntegration: true, layout: null },
-      { id: "h2", name: "pve-01", host: "10.0.0.21", port: 22, user: "", shellIntegration: true, layout: null },
+      { id: "h1", name: "web-01", host: "192.0.2.30", port: 22, user: "root", shellIntegration: true, layout: null },
+      { id: "h2", name: "db-01", host: "198.51.100.21", port: 22, user: "", shellIntegration: true, layout: null },
     ],
   };
   log.hosts = state.hosts;
@@ -29,7 +29,7 @@
   }
   function prompt(s) {
     s.running = false;
-    out(s, `\x1b]7;file://studio${encodeURI(s.cwd)}\x07\x1b]133;A\x07${s.host ? s.host : "dillan@studio"} $ `);
+    out(s, `\x1b]7;file://macbook${encodeURI(s.cwd)}\x07\x1b]133;A\x07${s.host ? s.host : "alex@macbook"} $ `);
   }
   function finish(s, code) {
     out(s, `\x1b]133;D;${code}\x07`);
@@ -52,7 +52,7 @@
       out(s, t);
       finish(s, 0);
     } else if (prog === "cd") {
-      s.cwd = args[0] ?? "/Users/dillan";
+      s.cwd = args[0] ?? "/Users/alex";
       finish(s, 0);
     } else if (prog === "pwd") {
       out(s, s.cwd + "\r\n");
@@ -60,7 +60,7 @@
     } else if (prog === "false") {
       finish(s, 1);
     } else if (prog === "sudo") {
-      out(s, "[sudo] password for dillan: ");
+      out(s, "[sudo] password for alex: ");
       s.password = true;
     } else if (prog === "exit") {
       s.alive = false;
@@ -108,7 +108,7 @@
         const names = kept();
         const reattached = names.includes(persist);
         if (!reattached) localStorage.setItem("mock.kept", JSON.stringify([...names, persist]));
-        const s = { id, target, onOutput, onExit, alive: true, line: "", running: false, host: target?.host, cwd: cwd || "/Users/dillan", persist };
+        const s = { id, target, onOutput, onExit, alive: true, line: "", running: false, host: target?.host, cwd: cwd || "/Users/alex", persist };
         sessions.set(id, s);
         setTimeout(() => {
           if (reattached) out(s, "kept-scrollback\r\n");
@@ -117,7 +117,7 @@
         }, 20);
         return { id, reattached, kept: true };
       }
-      const s = { id, target, command, onOutput, onExit, alive: true, line: "", running: false, host: target?.host, cwd: (!target && cwd) || "/Users/dillan" };
+      const s = { id, target, command, onOutput, onExit, alive: true, line: "", running: false, host: target?.host, cwd: (!target && cwd) || "/Users/alex" };
       sessions.set(id, s);
       setTimeout(() => {
         if (target) out(s, `Welcome to ${target.host}\r\n`);
@@ -186,15 +186,15 @@
       log.hosts = hosts;
     },
     host_probe({ host }) {
-      if (host.startsWith("10.0.0.99")) return { up: false, ms: null, error: "timed out", ssh: false, banner: null };
-      if (host === "10.0.0.80") return { up: true, ms: 3, error: null, ssh: false, banner: "HTTP/1.1 400 Bad Request" };
-      if (host === "10.0.0.21") return { up: true, ms: 4, error: null, ssh: true, banner: "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3" };
+      if (host.startsWith("198.51.100.99")) return { up: false, ms: null, error: "timed out", ssh: false, banner: null };
+      if (host === "198.51.100.80") return { up: true, ms: 3, error: null, ssh: false, banner: "HTTP/1.1 400 Bad Request" };
+      if (host === "198.51.100.21") return { up: true, ms: 4, error: null, ssh: true, banner: "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12u3" };
       return { up: true, ms: 2, error: null, ssh: true, banner: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13.5" };
     },
     ssh_config_hosts: () => [
-      { alias: "nas", hostName: "10.0.0.40", user: "admin", port: 22 },
+      { alias: "nas", hostName: "198.51.100.40", user: "admin", port: 22 },
       { alias: "jump-fw", hostName: "fw.example.net", user: "", port: 2222 },
-      { alias: "R630", hostName: "192.168.8.30", user: "root", port: 22 },
+      { alias: "web-01", hostName: "192.0.2.30", user: "root", port: 22 },
     ],
     shell_name: () => "zsh",
     open_issue_page() {

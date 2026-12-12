@@ -95,7 +95,7 @@ module.exports = {
     assert.match(await badge("h1").getAttribute("title"), /SSH up in 2 ms: OpenSSH_9.6p1/);
     await page.click("#add-host");
     await page.fill("input[name=name]", "web");
-    await page.fill("input[name=host]", "10.0.0.80");
+    await page.fill("input[name=host]", "198.51.100.80");
     await page.click("#host-form button.primary");
     const id = await page.evaluate(() => window.__mock.hosts.find((h) => h.name === "web").id);
     await page.waitForFunction((id) => document.querySelector(`.host[data-id="${id}"] .badge`).classList.contains("open"), id);
@@ -115,17 +115,17 @@ module.exports = {
     await page.locator("#import-list li").first().waitFor();
     const rows = await page.locator("#import-list li").allInnerTexts();
     assert.equal(rows.length, 3);
-    assert.ok(await page.locator("#import-list li", { hasText: "R630" }).locator("input").isDisabled());
+    assert.ok(await page.locator("#import-list li", { hasText: "web-01" }).locator("input").isDisabled());
     await page.locator("#import-list li", { hasText: "nas" }).locator("input").check();
     assert.equal(await page.locator("#import-ok").textContent(), "Import 1");
     await page.click("#import-ok");
     await page.locator("#import-dialog").waitFor({ state: "hidden" });
     const nas = await page.evaluate(() => window.__mock.hosts.find((h) => h.name === "nas"));
     assert.equal(nas.host, "nas");
-    assert.equal(nas.checkHost, "10.0.0.40");
+    assert.equal(nas.checkHost, "198.51.100.40");
     assert.equal(nas.user, "");
     await page.waitForFunction((id) => document.querySelector(`.host[data-id="${id}"] .badge`)?.classList.contains("up"), nas.id);
-    assert.match(await entry(page, nas.id).locator(".badge").getAttribute("title"), /checked 10\.0\.0\.40/);
+    assert.match(await entry(page, nas.id).locator(".badge").getAttribute("title"), /checked 198\.51\.100\.40/);
   },
 
   async "drawers open, run their own shell and close"(page) {
@@ -162,7 +162,7 @@ module.exports = {
     await entry(page, "h2").click();
     await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-drawer.bottom .term:not([hidden]) .xterm-rows")?.innerText.includes("from-layout"));
     const targets = await page.evaluate(() => [...window.__mock.sessions.values()].map((s) => s.target?.host ?? "local"));
-    assert.deepEqual(targets.filter((t) => t === "10.0.0.21").length, 2);
+    assert.deepEqual(targets.filter((t) => t === "198.51.100.21").length, 2);
   },
 
   async "tool floats open with a hotkey and stay warm"(page) {
@@ -171,7 +171,7 @@ module.exports = {
     await page.keyboard.press("Meta+Alt+Digit2");
     await page.locator("#float").waitFor();
     assert.equal(await page.locator("#float-title").textContent(), "Disk usage");
-    assert.equal(await page.locator("#float-where").textContent(), "on R630");
+    assert.equal(await page.locator("#float-where").textContent(), "on web-01");
     await page.waitForFunction(() => document.querySelector("#float-body .xterm-rows")?.innerText.includes("df -h"));
     const count = await page.evaluate(() => window.__mock.sessions.size);
     await page.keyboard.press("Meta+Alt+Digit2");
@@ -197,15 +197,15 @@ module.exports = {
   },
 
   async "scratch shell opens in the current folder and is thrown away"(page) {
-    await enter(page, "cd /Users/dillan/claude/rackTTY");
+    await enter(page, "cd /Users/alex/code/vormux");
     await page.waitForTimeout(100);
     await page.keyboard.press("Meta+j");
     await page.locator("#float.scratch").waitFor();
-    assert.equal(await page.locator("#float-where").textContent(), "in ~/claude/rackTTY");
+    assert.equal(await page.locator("#float-where").textContent(), "in ~/code/vormux");
     await page.waitForTimeout(100);
     await enter(page, "pwd");
-    await page.waitForFunction(() => document.querySelector("#float-body .xterm-rows")?.innerText.includes("/Users/dillan/claude/rackTTY\n"));
-    const inRepo = () => page.evaluate(() => [...window.__mock.sessions.values()].filter((s) => s.cwd.endsWith("rackTTY")).length);
+    await page.waitForFunction(() => document.querySelector("#float-body .xterm-rows")?.innerText.includes("/Users/alex/code/vormux\n"));
+    const inRepo = () => page.evaluate(() => [...window.__mock.sessions.values()].filter((s) => s.cwd.endsWith("vormux")).length);
     assert.equal(await inRepo(), 2);
     // Switching hosts leaves it open; ⌘J closes it and ends the shell.
     await entry(page, "h2").click();
@@ -233,8 +233,8 @@ module.exports = {
     await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
     assert.ok(await page.locator("#tiles > .split.row").isVisible());
     // The new pane has the focus, the host's name in its title bar, and its own session.
-    assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "R630");
-    await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-main .xterm-rows")?.innerText.includes("192.168.8.30 $"));
+    assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "web-01");
+    await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-main .xterm-rows")?.innerText.includes("192.0.2.30 $"));
     // Both panes show their terminals at once.
     assert.equal(await page.locator("#tiles .pane-main .term:not([hidden])").count(), 2);
     await menu("h2", "Open in Split Down");
@@ -257,7 +257,7 @@ module.exports = {
     await page.waitForFunction(() => document.querySelector(".pane-view.floating .xterm-rows").innerText.includes("floating\n"));
     // Sidebar click on a host already on screen focuses its pane.
     await entry(page, "h1").click();
-    assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "R630");
+    assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "web-01");
     // Closing a pane keeps its session running in the background.
     await page.locator(".pane-view.focused .pane-head").hover();
     await page.locator(".pane-view.focused .pane-btn.close").click();
@@ -297,13 +297,13 @@ module.exports["workspaces are named after their folder, apart from remote hosts
   assert.equal(await page.locator("#host-list .host[data-id^=local]").count(), 0);
   // Idle: the shell's name and folder, and the entry is named after the folder.
   const title = page.locator(".pane-view.focused .pane-name");
-  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "dillan");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "alex");
   assert.equal(await title.textContent(), "zsh");
   assert.equal(await page.locator(".pane-view.focused .pane-detail").textContent(), "~");
-  await enter(page, "cd /Users/dillan/claude/rackTTY");
-  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "rackTTY");
-  assert.equal(await entry(page, "local").locator(".host-addr").textContent(), "~/claude/rackTTY");
-  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-detail").textContent === "~/claude/rackTTY");
+  await enter(page, "cd /Users/alex/code/vormux");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "vormux");
+  assert.equal(await entry(page, "local").locator(".host-addr").textContent(), "~/code/vormux");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-detail").textContent === "~/code/vormux");
   // Running: the command line.
   await enter(page, "sleep 5");
   await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-name").textContent === "sleep 5");
@@ -327,15 +327,15 @@ module.exports["workspaces stay listed with their folder after the shell ends"] 
   await page.locator("#new-local").click();
   await entry(page, "local-2").waitFor();
   await page.waitForTimeout(100);
-  await enter(page, "cd /Users/dillan/claude/rackTTY");
-  await page.waitForFunction(() => document.querySelector('.host[data-id="local-2"] .host-name').textContent === "rackTTY");
+  await enter(page, "cd /Users/alex/code/vormux");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local-2"] .host-name').textContent === "vormux");
   await entry(page, "local-2").hover();
   await entry(page, "local-2").locator(".host-close").click();
   await page.waitForFunction(() => !document.querySelector('.host[data-id="local-2"]').classList.contains("open"));
-  assert.equal(await entry(page, "local-2").locator(".host-name").textContent(), "rackTTY");
+  assert.equal(await entry(page, "local-2").locator(".host-name").textContent(), "vormux");
   // Opening it again starts a shell in that folder.
   await entry(page, "local-2").click();
-  await page.waitForFunction(() => [...window.__mock.sessions.values()].some((s) => s.alive && s.cwd === "/Users/dillan/claude/rackTTY"));
+  await page.waitForFunction(() => [...window.__mock.sessions.values()].some((s) => s.alive && s.cwd === "/Users/alex/code/vormux"));
   // Remove from Sidebar drops it.
   await entry(page, "local-2").click({ button: "right" });
   await page.locator(".context-menu .menu-item", { hasText: "Remove from Sidebar" }).click();
@@ -343,8 +343,8 @@ module.exports["workspaces stay listed with their folder after the shell ends"] 
 };
 
 module.exports["reopens the last layout after a restart"] = async (page) => {
-  await enter(page, "cd /Users/dillan/claude/rackTTY");
-  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "rackTTY");
+  await enter(page, "cd /Users/alex/code/vormux");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "vormux");
   await page.keyboard.press("Meta+b"); // bottom drawer on the local shell
   await page.locator(".pane-view.focused .pane-drawer.bottom:not([hidden])").waitFor();
   await page.keyboard.press("Meta+d"); // local-2 split right
@@ -358,11 +358,11 @@ module.exports["reopens the last layout after a restart"] = async (page) => {
   await page.reload();
   await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2, null, { timeout: 8000 });
   await page.locator("#floating-panes .pane-view.floating").waitFor();
-  assert.equal(await page.locator("#floating-panes .pane-view .pane-name").textContent(), "R630");
+  assert.equal(await page.locator("#floating-panes .pane-view .pane-name").textContent(), "web-01");
   assert.ok(await page.locator("#tiles > .split.row").isVisible());
   await entry(page, "local-2").waitFor();
   // The local shell came back in its folder, with its drawer open.
-  await page.waitForFunction(() => [...window.__mock.sessions.values()].some((s) => s.alive && s.cwd === "/Users/dillan/claude/rackTTY"));
+  await page.waitForFunction(() => [...window.__mock.sessions.values()].some((s) => s.alive && s.cwd === "/Users/alex/code/vormux"));
   assert.equal(await page.locator("#tiles .pane-drawer.bottom:not([hidden])").count(), 1);
   assert.ok(await page.locator("#float").isHidden());
 };
@@ -476,11 +476,11 @@ module.exports["reopen and new-shell folder settings"] = async (page) => {
   await s.locator(".settings-row", { hasText: "Reopen where you left off" }).locator("input").uncheck();
   await page.waitForFunction(() => JSON.parse(localStorage.getItem("racktty.settings")).reopenLast === false);
   await closeSettings(s);
-  await enter(page, "cd /Users/dillan/claude/rackTTY");
-  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "rackTTY");
+  await enter(page, "cd /Users/alex/code/vormux");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "vormux");
   await page.keyboard.press("Meta+d");
   await entry(page, "local-2").waitFor();
-  await page.waitForFunction(() => [...window.__mock.sessions.values()].filter((s) => s.alive && s.cwd === "/Users/dillan/claude/rackTTY").length === 2);
+  await page.waitForFunction(() => [...window.__mock.sessions.values()].filter((s) => s.alive && s.cwd === "/Users/alex/code/vormux").length === 2);
   await page.waitForTimeout(600);
   await page.reload();
   await page.waitForTimeout(800);
@@ -488,14 +488,14 @@ module.exports["reopen and new-shell folder settings"] = async (page) => {
 };
 
 module.exports["finder and get info from the pane title bar"] = async (page) => {
-  await enter(page, "cd /Users/dillan/claude/rackTTY");
-  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-detail").textContent === "~/claude/rackTTY");
+  await enter(page, "cd /Users/alex/code/vormux");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-detail").textContent === "~/code/vormux");
   const head = page.locator(".pane-view.focused .pane-head");
   await head.hover();
   await head.locator(".pane-btn.finder").click();
-  await page.waitForFunction(() => window.__mock.revealed === "/Users/dillan/claude/rackTTY");
+  await page.waitForFunction(() => window.__mock.revealed === "/Users/alex/code/vormux");
   await head.locator(".pane-btn.info").click();
-  await page.waitForFunction(() => window.__mock.infoFor === "/Users/dillan/claude/rackTTY");
+  await page.waitForFunction(() => window.__mock.infoFor === "/Users/alex/code/vormux");
   // The sidebar's right-click menu has them too.
   await entry(page, "local").click({ button: "right" });
   await page.locator(".context-menu .menu-item", { hasText: "Show in Finder" }).waitFor();
@@ -508,7 +508,7 @@ module.exports["finder and get info from the pane title bar"] = async (page) => 
   await head.locator(".pane-btn.info").click();
   const card = page.locator(".info-card");
   await card.waitFor();
-  assert.match(await card.innerText(), /Address\s+192\.168\.8\.30/);
+  assert.match(await card.innerText(), /Address\s+192\.0\.2\.30/);
   await page.keyboard.press("Escape");
   await card.waitFor({ state: "detached" });
 };
@@ -574,11 +574,11 @@ module.exports["command palette jumps to hosts, themes and actions"] = async (pa
   const input = page.locator(".palette-input");
   await input.waitFor();
   // A host by a few letters.
-  await page.keyboard.type("pve");
-  assert.equal(await page.locator(".palette-item.active .palette-title").textContent(), "pve-01");
+  await page.keyboard.type("db1");
+  assert.equal(await page.locator(".palette-item.active .palette-title").textContent(), "db-01");
   await page.keyboard.press("Enter");
   await page.locator("#palette").waitFor({ state: "hidden" });
-  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-name").textContent === "pve-01");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-name").textContent === "db-01");
   // A theme.
   await page.keyboard.press("Meta+k");
   await page.keyboard.type("dracula");
@@ -671,7 +671,7 @@ module.exports["kept sessions are picked up after a restart"] = async (page) => 
   await page.reload();
   await page.waitForSelector(".term:not([hidden]) .xterm");
   await entry(page, "h1").click();
-  await page.waitForFunction(() => document.querySelector(".pane-view.focused .term:not([hidden]) .xterm-rows").innerText.includes("Welcome to 192.168.8.30"));
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .term:not([hidden]) .xterm-rows").innerText.includes("Welcome to 192.0.2.30"));
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("mock.kept")).sort()), ["h1", "local"]);
   // Quit and reopen: the host's session is picked up, not started again.
   await page.waitForTimeout(600);
@@ -723,8 +723,8 @@ module.exports["rack view shows every session as a live tile"] = async (page) =>
   await tile("local").waitFor();
   await tile("h1").waitFor();
   assert.equal(await page.locator(".rack-tile").count(), 2);
-  assert.equal(await tile("h1").locator(".pane-name").textContent(), "R630");
-  await page.waitForFunction(() => document.querySelector('.rack-tile[data-key="h1"] .xterm-rows').innerText.includes("Welcome to 192.168.8.30"));
+  assert.equal(await tile("h1").locator(".pane-name").textContent(), "web-01");
+  await page.waitForFunction(() => document.querySelector('.rack-tile[data-key="h1"] .xterm-rows').innerText.includes("Welcome to 192.0.2.30"));
 
   // Typing in a tile reaches that session, and the tile glows with its heartbeat.
   await tile("local").locator(".rack-body").click();
@@ -780,7 +780,7 @@ module.exports["rack view shows every session as a live tile"] = async (page) =>
   await tile("h2").locator(".rack-head").dblclick();
   await page.locator("#rack").waitFor({ state: "hidden" });
   assert.equal(await page.locator(".rack-tile").count(), 0);
-  assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "pve-01");
+  assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "db-01");
   // The split is as it was, with real terminals back in the panes.
   assert.equal(await page.locator("#tiles .pane-view").count(), 2);
   assert.equal(await page.locator("#tiles .pane-view .pane-main .term:not([hidden]) .xterm").count(), 2);

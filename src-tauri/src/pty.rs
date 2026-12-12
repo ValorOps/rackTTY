@@ -528,17 +528,17 @@ mod tests {
     #[test]
     fn ssh_with_user_and_port() {
         assert_eq!(
-            argv(&target("r630.lan", 2222, "root")),
-            ["ssh", "-p", "2222", "--", "root@r630.lan"]
+            argv(&target("web-01.lan", 2222, "root")),
+            ["ssh", "-p", "2222", "--", "root@web-01.lan"]
         );
     }
 
     #[test]
     fn ssh_with_integration_runs_the_bootstrap() {
-        let mut t = target("r630.lan", 22, "root");
+        let mut t = target("web-01.lan", 22, "root");
         t.integration = true;
         let a = argv(&t);
-        assert_eq!(a[..6], ["ssh", "-t", "-p", "22", "--", "root@r630.lan"]);
+        assert_eq!(a[..6], ["ssh", "-t", "-p", "22", "--", "root@web-01.lan"]);
         assert!(a[6].starts_with("exec /bin/sh -c '"), "{}", a[6]);
         assert_eq!(a.len(), 7);
     }
@@ -546,8 +546,8 @@ mod tests {
     #[test]
     fn ssh_without_user() {
         assert_eq!(
-            argv(&target("10.0.0.5", 22, "")),
-            ["ssh", "-p", "22", "--", "10.0.0.5"]
+            argv(&target("198.51.100.5", 22, "")),
+            ["ssh", "-p", "22", "--", "198.51.100.5"]
         );
     }
 
