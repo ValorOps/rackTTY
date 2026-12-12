@@ -93,8 +93,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -l bundles
-          gh release create "$GITHUB_REF_NAME" bundles/* \
+          # The Windows artifact keeps its nsis/ and msi/ folders, so upload
+          # every file under bundles/, not the top-level entries.
+          mapfile -t files < <(find bundles -type f)
+          printf '%s\n' "${files[@]}"
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" \
             --draft \
             --title "Vormux ${GITHUB_REF_NAME#v}" \
             --notes-file "docs/releases/$GITHUB_REF_NAME.md"
