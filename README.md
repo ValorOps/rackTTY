@@ -19,7 +19,7 @@
 - **21 themes**, light and dark following macOS, plus iTerm2 and Ghostty theme import.
 - **Nothing installed on remote hosts.** Vormux uses your system `ssh` and your `~/.ssh/config`, stores no passwords or keys, and leaves no files behind on the hosts you connect to.
 
-Status: early development, version 0.1.0. macOS first, Windows next. There is no packaged download yet; build it from source as below.
+Status: early development, version 0.1.0, for macOS and Windows. Download it from [Releases](https://github.com/ValorOps/Vormux/releases), or build it from source as below.
 
 ## Contents
 
@@ -83,6 +83,8 @@ npm run tauri build
 Output lands in `src-tauri/target/release/bundle/`.
 
 After pulling new changes, run `npm install` again in case a package was added.
+
+To publish a release: set the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, add notes in `docs/releases/v<version>.md`, and push a `v<version>` tag. The Release workflow builds the Windows installers and a universal Mac `.dmg` and attaches them to a draft release, which goes public when you publish it on the Releases page.
 
 ## Windows
 
