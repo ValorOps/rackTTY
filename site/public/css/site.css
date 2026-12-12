@@ -294,6 +294,13 @@ kbd { font-size: .82em; padding: .1em .45em; border-radius: 5px; border: 1px sol
 .dl h3 { font-size: var(--t-lg); }
 .dl p { color: var(--ink-soft); font-size: var(--t-sm); }
 .dl .small { font-size: .82rem; color: var(--ink-dim); margin-top: auto; }
+.dl-policy { margin-top: 1.25rem; text-align: left; border-top: 1px solid var(--hairline); padding-top: 1.25rem; display: grid; grid-template-columns: 12rem 1fr; gap: .5rem 2rem; }
+.dl-policy h3 { font-size: var(--t-sm); font-weight: 600; color: var(--ink); }
+.dl-policy p { font-size: .82rem; color: var(--ink-dim); max-width: 72ch; }
+.dl-policy a { color: var(--ink-soft); }
+@media (max-width: 700px) { .dl-policy { grid-template-columns: 1fr; } }
+.dl-more { margin-top: 1.6rem; font-size: .85rem; color: var(--ink-dim); }
+.dl-more a { color: var(--ink-soft); }
 .dl .small b { color: var(--ink-soft); font-weight: 550; }
 .code { position: relative; width: 100%; }
 .code pre { margin: 0; padding: 1rem 1.1rem; background: #0e0c0c; border: 1px solid var(--hairline); border-radius: 9px; overflow-x: auto; font-size: .82rem; line-height: 1.7; }

@@ -17,7 +17,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/css/site.css?v=2">
+<link rel="stylesheet" href="/css/site.css?v=4">
 <script src="/js/site.js?v=1" defer></script>
 </head>
 <body>
@@ -163,28 +163,27 @@
   <div class="wrap">
     <img class="dl-icon" src="/assets/icon-256.png" width="96" height="96" alt="The Vormux icon: a red vortex inside a glowing red border on black" loading="lazy">
     <h2>Download Vormux</h2>
-    <p class="dl-status">Version 0.1.0, early development. Builds aren't code-signed yet, so your system will ask before opening them the first time.</p>
+    <p class="dl-status">Version 0.1.0, the first release. Free, no account. The builds aren't code-signed yet, so your system asks once before opening them.</p>
 
     <div class="dl-grid">
       <div class="dl">
         <h3>macOS</h3>
-        <p>No packaged download yet. Building takes a few minutes with Xcode Command Line Tools, Rust and Node.js installed.</p>
-        <div class="code">
-          <pre id="mac-cmd"><code>git clone https://github.com/ValorOps/Vormux.git
-cd Vormux
-npm install
-npm run tauri build</code></pre>
-          <button class="copy" type="button" data-copy="mac-cmd">Copy</button>
-        </div>
-        <p class="small">The app lands in <code>src-tauri/target/release/bundle/</code>. Optional: <code>brew install tmux</code> to keep sessions running after you quit. <a href="https://github.com/ValorOps/Vormux#build-and-run">Full build steps</a></p>
+        <p>One app for Apple silicon and Intel Macs. Open the disk image and drag Vormux to Applications.</p>
+        <a class="btn btn-red" href="https://github.com/ValorOps/Vormux/releases/download/v0.1.0/Vormux_0.1.0_universal.dmg">Download for Mac</a>
+        <p class="small">The first time you open it, macOS says it can't verify the developer. Click <b>Done</b>, then go to <b>System Settings &gt; Privacy &amp; Security</b> and click <b>Open Anyway</b> next to Vormux. On older macOS, right-click the app and choose <b>Open</b>. Optional: <code>brew install tmux</code> to keep sessions running after you quit.</p>
       </div>
       <div class="dl">
         <h3>Windows 10 and 11</h3>
-        <p>Every build of the main branch produces an <code>.exe</code> installer (no admin needed) and an <code>.msi</code>.</p>
-        <a class="btn btn-red" href="https://github.com/ValorOps/Vormux/actions/workflows/windows.yml">Get the installers</a>
-        <p class="small">Open the latest successful run and download <b>Vormux-Windows-installers</b> under Artifacts (GitHub asks you to sign in). SmartScreen will warn because the installer isn't signed: choose <b>More info</b>, then <b>Run anyway</b>.</p>
+        <p>64-bit installer for your user account, no admin needed.</p>
+        <a class="btn btn-red" href="https://github.com/ValorOps/Vormux/releases/download/v0.1.0/Vormux_0.1.0_x64-setup.exe">Download for Windows</a>
+        <p class="small">Prefer an MSI for deployment? <a href="https://github.com/ValorOps/Vormux/releases/download/v0.1.0/Vormux_0.1.0_x64_en-US.msi">Get the .msi</a>. SmartScreen will warn because the installer isn't signed: choose <b>More info</b>, then <b>Run anyway</b>.</p>
       </div>
     </div>
+    <div class="dl-policy" id="code-signing">
+      <h3>Code signing policy</h3>
+      <p>Free code signing provided by <a href="https://about.signpath.io/">SignPath.io</a>, certificate by <a href="https://signpath.org/">SignPath Foundation</a>. Vormux has applied, so Windows builds stay unsigned until the application is approved. Signed builds will come only from this repository's release workflow on GitHub-hosted runners. Vormux sends nothing anywhere except the connections you start. <a href="https://github.com/ValorOps/Vormux/blob/main/CODE_SIGNING_POLICY.md">Read the full policy</a>.</p>
+    </div>
+    <p class="dl-more"><a href="https://github.com/ValorOps/Vormux/releases/latest">Release notes and newer versions</a> · <a href="https://github.com/ValorOps/Vormux#build-and-run">Build from source</a></p>
   </div>
 </section>
 
@@ -193,7 +192,7 @@ npm run tauri build</code></pre>
 <footer class="foot">
   <div class="wrap foot-inner">
     <span>Vormux · MIT licensed · made by <a href="https://github.com/ValorOps">ValorOps</a></span>
-    <span><a href="https://github.com/ValorOps/Vormux">Source</a> · <a href="https://github.com/ValorOps/Vormux/issues">Report a problem</a></span>
+    <span><a href="https://github.com/ValorOps/Vormux">Source</a> · <a href="https://github.com/ValorOps/Vormux/issues">Report a problem</a> · <a href="https://github.com/ValorOps/Vormux/blob/main/CODE_SIGNING_POLICY.md">Code signing policy</a></span>
   </div>
 </footer>
 </body>
