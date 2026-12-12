@@ -1,6 +1,7 @@
 import { settings, terminalOptions } from "./settings";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
+import { SerializeAddon } from "@xterm/addon-serialize";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Target } from "./sidebar";
@@ -31,6 +32,11 @@ export interface SessionOptions {
   command?: string;
   /** Folder a local shell starts in (the scratch shell). */
   cwd?: string;
+  /**
+   * Keep the session running after Vormux quits and pick it up next time
+   * (RKTTY-11; needs tmux on this Mac). For workspaces' main sessions.
+   */
+  persist?: boolean;
 }
 
 
@@ -58,6 +64,9 @@ export class Session {
   readonly commands: CommandTracker;
   readonly beat: BeatMonitor;
   private fit = new FitAddon();
+  private serializer = new SerializeAddon();
+  /** Output arrived since the scrollback was last saved. */
+  dirty = false;
   /** PTY session id while the shell runs, else null. */
   private ptyId: number | null = null;
   /**
@@ -67,6 +76,8 @@ export class Session {
    */
   private generation = 0;
   private starting = false;
+  /** This run keeps going after Vormux quits (it's in tmux). */
+  kept = false;
   /** Command still to type for this run (see SessionOptions.command). */
   private pending = "";
   private pendingTimer: number | undefined;
@@ -97,6 +108,7 @@ export class Session {
     // FitAddon computes rows/cols from the element's pixel size.
     this.term.loadAddon(this.fit);
     this.term.loadAddon(this.search);
+    this.term.loadAddon(this.serializer);
     this.term.open(this.el);
     this.term.textarea?.addEventListener("focus", () => this.events.onFocus?.(this));
 
@@ -185,6 +197,7 @@ export class Session {
     const onOutput = new Channel<ArrayBuffer | number[]>();
     onOutput.onmessage = (chunk) => {
       if (gen !== this.generation) return;
+      this.dirty = true;
       this.commands.noteOutput();
       // A host without shell integration sends no prompt marker: type the
       // command once output goes quiet instead, unless it's asking for a
@@ -224,15 +237,22 @@ export class Session {
             integration: target.host.shellIntegration,
           }
         : null;
-    invoke<number>("pty_spawn", {
+    invoke<number | { id: number; reattached: boolean; kept: boolean }>("pty_spawn", {
       target: sshTarget,
       cwd: this.opts.cwd ?? null,
+      persist: this.opts.persist && settings.keepSessions ? this.key : null,
+      // The first start after launch shows the scrollback saved last time.
+      restore: this.opts.persist && settings.reopenLast && gen === 1 ? this.key : null,
       rows: this.term.rows,
       cols: this.term.cols,
       onOutput,
       onExit,
     })
-      .then((id) => {
+      .then((r) => {
+        const id = typeof r === "number" ? r : r.id;
+        this.kept = typeof r !== "number" && r.kept;
+        // Picked up from last time: it's mid-flight, so nothing gets typed into it.
+        if (typeof r !== "number" && r.reattached) this.pending = "";
         if (gen !== this.generation) {
           // Closed while starting: don't leave the shell running unseen.
           void invoke("pty_kill", { id });
@@ -249,6 +269,15 @@ export class Session {
         this.starting = false;
         this.term.writeln(`\x1b[31mFailed to start: ${err}\x1b[0m`);
       });
+  }
+
+  /**
+   * The recent scrollback as terminal text with its colors, to show again
+   * after a restart. A full-screen program's screen is left out.
+   */
+  snapshot(): string {
+    this.dirty = false;
+    return this.serializer.serialize({ scrollback: 2000, excludeAltBuffer: true, excludeModes: true });
   }
 
   /** Pick up changed settings (theme, font, cursor...). */

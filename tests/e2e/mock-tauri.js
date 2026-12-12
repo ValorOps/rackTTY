@@ -65,6 +65,7 @@
     } else if (prog === "exit") {
       s.alive = false;
       sessions.delete(s.id);
+      if (s.persist) localStorage.setItem("mock.kept", JSON.stringify(kept().filter((k) => k !== s.persist)));
       send(s.onExit, 0);
     } else {
       out(s, `zsh: command not found: ${prog}\r\n`);
@@ -72,13 +73,50 @@
     }
   }
 
+  const tmuxOn = () => localStorage.getItem("mock.tmux") === "1";
+  const kept = () => JSON.parse(localStorage.getItem("mock.kept") ?? "[]");
+
   const handlers = {
     pty_kill_all() {
       for (const s of sessions.values()) clearTimeout(s.timer);
       sessions.clear();
     },
-    pty_spawn({ target, onOutput, onExit, command, cwd }) {
+    kept_sessions_status: () => ({ available: tmuxOn(), version: tmuxOn() ? "3.5a" : "", sessions: kept().length }),
+    kept_sessions_end_all() {
+      localStorage.setItem("mock.kept", "[]");
+      for (const s of [...sessions.values()]) if (s.persist) handlers.pty_kill({ id: s.id });
+    },
+    scrollback_save({ key, data }) {
+      const all = JSON.parse(localStorage.getItem("mock.scrollback") ?? "{}");
+      all[key] = data;
+      localStorage.setItem("mock.scrollback", JSON.stringify(all));
+      log.scrollbackSaves = (log.scrollbackSaves ?? 0) + 1;
+    },
+    scrollback_forget({ key }) {
+      const all = JSON.parse(localStorage.getItem("mock.scrollback") ?? "{}");
+      delete all[key];
+      localStorage.setItem("mock.scrollback", JSON.stringify(all));
+    },
+    pty_spawn({ target, onOutput, onExit, command, cwd, persist, restore }) {
       const id = nextPty++;
+      // Scrollback saved before the "restart", shown before a fresh shell's output.
+      const savedText = restore && !(persist && tmuxOn() && kept().includes(persist)) ? JSON.parse(localStorage.getItem("mock.scrollback") ?? "{}")[restore] : null;
+      if (savedText) setTimeout(() => send(onOutput, Array.from(enc.encode(savedText + "\r\n[restored]\r\n"))), 5);
+      // With "tmux installed" (a test sets mock.tmux), sessions asked to
+      // persist are remembered across reloads, like tmux keeps them.
+      if (persist && tmuxOn()) {
+        const names = kept();
+        const reattached = names.includes(persist);
+        if (!reattached) localStorage.setItem("mock.kept", JSON.stringify([...names, persist]));
+        const s = { id, target, onOutput, onExit, alive: true, line: "", running: false, host: target?.host, cwd: cwd || "/Users/dillan", persist };
+        sessions.set(id, s);
+        setTimeout(() => {
+          if (reattached) out(s, "kept-scrollback\r\n");
+          else if (target) out(s, `Welcome to ${target.host}\r\n`);
+          prompt(s);
+        }, 20);
+        return { id, reattached, kept: true };
+      }
       const s = { id, target, command, onOutput, onExit, alive: true, line: "", running: false, host: target?.host, cwd: (!target && cwd) || "/Users/dillan" };
       sessions.set(id, s);
       setTimeout(() => {
@@ -136,6 +174,7 @@
     pty_kill({ id }) {
       const s = sessions.get(id);
       if (!s) return;
+      if (s.persist) localStorage.setItem("mock.kept", JSON.stringify(kept().filter((k) => k !== s.persist)));
       clearTimeout(s.timer);
       s.alive = false;
       sessions.delete(id);

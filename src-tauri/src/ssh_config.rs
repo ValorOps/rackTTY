@@ -1,8 +1,8 @@
 //! Hosts from ~/.ssh/config, for "Import from ssh config" (RKTTY-44).
 //!
 //! Only reads the file to list the aliases you can connect to; ssh itself
-//! still applies the config when it connects (rackTTY connects by alias), so
-//! ProxyJump, IdentityFile and the rest keep working without rackTTY knowing
+//! still applies the config when it connects (Vormux connects by alias), so
+//! ProxyJump, IdentityFile and the rest keep working without Vormux knowing
 //! about them. We read just enough to fill in the sidebar entry: HostName for
 //! the status check, User and Port for display.
 

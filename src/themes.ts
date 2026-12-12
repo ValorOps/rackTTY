@@ -21,7 +21,7 @@ export interface Theme {
   term: TermColors;
   /** The theme's own accent (Settings > Accent > Theme's own accent); else its cursor color. */
   accent?: string;
-  /** Window colors to use as-is instead of working them out (rackTTY Charcoal). */
+  /** Window colors to use as-is instead of working them out (Vormux Charcoal). */
   ui?: Partial<Record<string, string>>;
   /** Imported from a file (can be removed). */
   imported?: boolean;
@@ -42,7 +42,7 @@ export const BUILT_IN: Theme[] = [
   {
     ...t(
       "charcoal",
-      "rackTTY Charcoal",
+      "Vormux Charcoal",
       true,
       "#1c1c1e",
       "#e5e5e7",
@@ -85,7 +85,7 @@ export const BUILT_IN: Theme[] = [
   t("rose-pine-dawn", "Rosé Pine Dawn", false, "#faf4ed", "#575279", "#9893a5", "#dfdad9",
     "#f2e9e1 #b4637a #286983 #ea9d34 #56949f #907aa9 #d7827e #575279 #9893a5 #b4637a #286983 #ea9d34 #56949f #907aa9 #d7827e #575279"),
 
-  // rackTTY's own design themes: window and terminal colors built around a
+  // Vormux's own design themes: window and terminal colors built around a
   // design palette (surfaces, hairlines, ink and one accent). The ANSI
   // colors are derived to sit with each palette.
   {

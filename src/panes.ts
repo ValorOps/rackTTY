@@ -1,4 +1,5 @@
 import { Session } from "./session";
+import { hint } from "./shortcuts";
 
 export type Side = "bottom" | "right";
 export const SIDES: Side[] = ["bottom", "right"];
@@ -30,6 +31,8 @@ export interface PaneEvents {
   onReveal: (p: PaneView) => void;
   /** Get Info on the pane's folder (or the host, for a remote pane). */
   onInfo: (p: PaneView, button: HTMLElement) => void;
+  /** Click on the sticky note in the title bar. */
+  onNote: (p: PaneView, button: HTMLElement) => void;
 }
 
 export type SplitDir = "right" | "down";
@@ -44,6 +47,7 @@ export const parking = (() => {
 })();
 
 const ICONS = {
+  note: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.75h10v6.5l-3.75 4H3z"/><path d="M9.25 13.25v-4H13"/></svg>',
   finder: '<svg viewBox="0 0 16 16"><path d="M1.75 4.25a1 1 0 0 1 1-1h3.4l1.5 1.5h5.6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z"/></svg>',
   info: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.25v4M8 4.9v.1"/></svg>',
   right: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg>',
@@ -69,6 +73,7 @@ export class PaneView {
   };
   private nameEl = document.createElement("span");
   private detailEl = document.createElement("span");
+  private noteEl = document.createElement("button");
   ws: Workspace | null = null;
   floating = false;
 
@@ -97,11 +102,21 @@ export class PaneView {
     };
     button("finder", "Open this folder in Finder", ICONS.finder, () => events.onReveal(this));
     button("info", "Get Info", ICONS.info, (b) => events.onInfo(this, b));
-    button("split-right", "Split right (⌘D opens a local shell there)", ICONS.right, () => events.onSplit(this, "right"));
-    button("split-down", "Split down (⌘⇧D opens a local shell there)", ICONS.down, () => events.onSplit(this, "down"));
+    button("split-right", `Split right${hint("split-right")}`, ICONS.right, () => events.onSplit(this, "right"));
+    button("split-down", `Split down${hint("split-down")}`, ICONS.down, () => events.onSplit(this, "down"));
     button("float", "Float / dock this pane", ICONS.float, () => events.onToggleFloat(this));
     button("close", "Close pane (the session keeps running)", ICONS.close, () => events.onClose(this));
-    this.header.append(this.nameEl, this.detailEl, spacer, buttons);
+    // The workspace's sticky note: click to read or edit it.
+    this.noteEl.type = "button";
+    this.noteEl.className = "pane-note";
+    this.noteEl.hidden = true;
+    this.noteEl.innerHTML = `${ICONS.note}<span class="pane-note-text"></span>`;
+    this.noteEl.addEventListener("mousedown", (e) => e.stopPropagation()); // not a drag
+    this.noteEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      events.onNote(this, this.noteEl);
+    });
+    this.header.append(this.nameEl, this.detailEl, this.noteEl, spacer, buttons);
     this.line.className = "beat-line";
     this.header.append(this.line);
 
@@ -179,6 +194,26 @@ export class PaneView {
   setTitle(name: string, detail: string): void {
     if (this.nameEl.textContent !== name) this.nameEl.textContent = name;
     if (this.detailEl.textContent !== detail) this.detailEl.textContent = detail;
+  }
+
+  /** Show the workspace's sticky note in the title bar ("" hides it). */
+  setNote(summary: string, full: string): void {
+    this.noteEl.hidden = !full;
+    const text = this.noteEl.querySelector(".pane-note-text")!;
+    if (text.textContent !== summary) text.textContent = summary;
+    this.noteEl.title = full;
+    this.noteEl.setAttribute("aria-label", full ? `Note: ${full}` : "Note");
+  }
+
+  /** Tooltips for the split buttons, with their current shortcuts. */
+  setHints(right: string, down: string): void {
+    for (const [cls, title] of [
+      ["split-right", `Split right${right}`],
+      ["split-down", `Split down${down}`],
+    ]) {
+      const b = this.header.querySelector<HTMLElement>(`.pane-btn.${cls}`);
+      if (b) b.title = title;
+    }
   }
 
   setFocused(on: boolean): void {

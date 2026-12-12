@@ -1,9 +1,11 @@
 mod hosts;
 mod keep_awake;
 mod probe;
+mod scrollback;
 mod pty;
 mod shell_integration;
 mod ssh_config;
+mod tmux;
 
 use keep_awake::KeepAwake;
 use pty::PtyState;
@@ -26,29 +28,65 @@ fn pty_spawn(
     state: State<PtyState>,
     target: Option<pty::SshTarget>,
     cwd: Option<String>,
+    persist: Option<String>,
+    restore: Option<String>,
     rows: u16,
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Option<u32>>,
-) -> Result<pty::SessionId, String> {
+) -> Result<pty::Spawned, String> {
     let id = state.new_id();
     // Hold the lock while spawning (a few milliseconds). If the shell exited
     // straight away, its reader thread would otherwise look for the entry
     // before we insert it, and the dead session would never be reaped.
     let mut map = state.sessions.lock().map_err(|e| e.to_string())?;
-    let session = pty::spawn_session(
+    let (session, reattached) = pty::spawn_session(
         app,
         id,
         target.as_ref(),
         cwd.as_deref(),
+        persist.as_deref(),
+        restore.as_deref(),
         rows,
         cols,
         on_output,
         on_exit,
     )
     .map_err(|e| e.to_string())?;
+    let kept = matches!(session.backend, pty::Backend::Tmux(_));
     map.insert(id, session);
-    Ok(id)
+    Ok(pty::Spawned { id, reattached, kept })
+}
+
+/// Save a workspace's recent scrollback, to show again after a restart.
+#[tauri::command]
+async fn scrollback_save(app: AppHandle, key: String, data: String) -> Result<(), String> {
+    let base = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    scrollback::save(&base, &key, &data).map_err(|e| e.to_string())
+}
+
+/// Forget a workspace's saved scrollback (its session was ended).
+#[tauri::command]
+async fn scrollback_forget(app: AppHandle, key: String) {
+    if let Ok(base) = app.path().app_data_dir() {
+        scrollback::forget(&base, &key);
+    }
+}
+
+/// Whether sessions can be kept running after quitting (tmux installed), and
+/// how many are running now, for Settings > Workspaces.
+#[tauri::command]
+async fn kept_sessions_status() -> tmux::Status {
+    tmux::status()
+}
+
+/// End every kept session that isn't open in this window (Settings >
+/// Workspaces). Open ones end too: their panes show the session closed.
+#[tauri::command]
+async fn kept_sessions_end_all() {
+    if let Some(path) = tmux::find() {
+        tmux::kill_all(&path);
+    }
 }
 
 /// Keystrokes from xterm.js (`term.onData`) are queued for the session's
@@ -83,7 +121,7 @@ fn pty_resize(
 #[tauri::command]
 fn pty_input_mode(state: State<PtyState>, id: pty::SessionId) -> Option<pty::InputMode> {
     let map = state.sessions.lock().ok()?;
-    pty::input_mode(map.get(&id)?.master.as_ref())
+    pty::input_mode(map.get(&id)?)
 }
 
 /// Close one session. Its `on_exit` channel still fires.
@@ -270,6 +308,10 @@ pub fn run() {
             pty_input_mode,
             pty_kill,
             pty_kill_all,
+            kept_sessions_status,
+            kept_sessions_end_all,
+            scrollback_save,
+            scrollback_forget,
             hosts_list,
             hosts_save,
             host_probe,

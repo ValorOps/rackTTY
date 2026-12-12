@@ -1,7 +1,7 @@
 // Which command lines start an interactive program (RKTTY-32). Kept free of
 // DOM and Tauri imports so tests/interactive.test.ts can run in plain Node.
 //
-// Over SSH rackTTY can't read the remote terminal's mode, so a nested `ssh`
+// Over SSH Vormux can't read the remote terminal's mode, so a nested `ssh`
 // or a `psql` prompt sitting idle would look like a command that went
 // silent, and turn the heartbeat red. Commands listed here are shown from
 // output only instead (like vim or htop locally).

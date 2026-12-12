@@ -16,17 +16,40 @@ use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system}
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager};
 
+use crate::scrollback;
 use crate::shell_integration;
+use crate::tmux;
 
 /// The handles for one running shell.
 pub struct PtySession {
-    /// Master side of the PTY, kept for resizing.
-    pub master: Box<dyn MasterPty + Send>,
     /// Queue of keystrokes for the writer thread (see `spawn_writer`).
     /// `Sender` is the sending half of a channel; sending never blocks.
     pub input: Sender<Vec<u8>>,
-    /// The shell process, so we can wait on it or kill it later.
-    pub child: Box<dyn Child + Send>,
+    pub backend: Backend,
+}
+
+/// Where a session's program runs.
+pub enum Backend {
+    /// On a PTY we own: it ends with the app.
+    Pty {
+        /// Master side of the PTY, kept for resizing.
+        master: Box<dyn MasterPty + Send>,
+        /// The shell process, so we can wait on it or kill it later.
+        child: Box<dyn Child + Send>,
+    },
+    /// In a tmux session (see tmux.rs): it keeps running after the app quits.
+    Tmux(tmux::Control),
+}
+
+/// What `pty_spawn` tells the frontend.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Spawned {
+    pub id: SessionId,
+    /// The session was already running from an earlier launch (tmux).
+    pub reattached: bool,
+    /// The session will keep running after the app quits.
+    pub kept: bool,
 }
 
 /// A session's id: a small number handed to the frontend by `pty_spawn` and
@@ -82,7 +105,7 @@ pub struct SshTarget {
     /// Empty means "let ssh decide" (ssh config or the local user name).
     #[serde(default)]
     pub user: String,
-    /// Load rackTTY's shell integration on the host (RKTTY-32), so the
+    /// Load Vormux's shell integration on the host (RKTTY-32), so the
     /// heartbeat can tell a running command from an idle prompt there. Off for
     /// hosts whose login isn't a Unix shell (switches, firewalls, appliances).
     #[serde(default)]
@@ -137,24 +160,25 @@ fn command_for(
 
 /// Open a PTY at the given size and start the target on it: the user's login
 /// shell when `target` is None, otherwise `ssh` to that host.
+///
+/// With `persist` (the session's sidebar key) and tmux installed, the target
+/// runs in a tmux session instead and outlives the app (RKTTY-11); a session
+/// by that name still running from last time is picked up, scrollback and all.
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_session(
     app: AppHandle,
     id: SessionId,
     target: Option<&SshTarget>,
     cwd: Option<&str>,
+    persist: Option<&str>,
+    restore: Option<&str>,
     rows: u16,
     cols: u16,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<Option<u32>>,
-) -> anyhow::Result<PtySession> {
+) -> anyhow::Result<(PtySession, bool)> {
     let data_dir = app.path().app_data_dir().ok();
     let mut cmd = command_for(target, data_dir.as_deref())?;
-    let pair = native_pty_system().openpty(PtySize {
-        rows,
-        cols,
-        pixel_width: 0,
-        pixel_height: 0,
-    })?;
 
     cmd.env("TERM", "xterm-256color");
     // xterm.js renders 24-bit color; tools check this to use it.
@@ -165,7 +189,7 @@ pub fn spawn_session(
     for var in ["TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID"] {
         cmd.env_remove(var);
     }
-    cmd.env("TERM_PROGRAM", "rackTTY");
+    cmd.env("TERM_PROGRAM", "Vormux");
     // Apps launched from Finder/Dock may have no LANG; without it zsh treats
     // input as ASCII and mangles UTF-8 (accents, box-drawing, emoji).
     if std::env::var_os("LANG").is_none() {
@@ -173,13 +197,46 @@ pub fn spawn_session(
     }
     // Start in the folder asked for (a scratch shell opens where the current
     // session is), if it still exists; otherwise in home.
-    match cwd.filter(|d| target.is_none() && Path::new(d).is_dir()) {
-        Some(dir) => cmd.cwd(dir),
-        None => {
-            if let Some(home) = std::env::var_os("HOME") {
-                cmd.cwd(home);
+    let dir: Option<String> = match cwd.filter(|d| target.is_none() && Path::new(d).is_dir()) {
+        Some(dir) => Some(dir.to_string()),
+        None => std::env::var("HOME").ok(),
+    };
+
+    if let (Some(key), Some(tmux_path), Some(base)) = (persist, tmux::usable(), data_dir.as_deref()) {
+        let argv: Vec<String> = cmd.get_argv().iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        let env: Vec<(String, String)> = cmd
+            .iter_extra_env_as_str()
+            .filter(|(k, _)| !matches!(*k, "TERM" | "TERM_PROGRAM"))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        match tmux::start(&tmux_path, base, &tmux::session_name(key), &argv, &env, dir.as_deref(), rows, cols) {
+            Ok(started) => {
+                // Picked up: tmux has the real scrollback. Fresh: show what
+                // was saved before the last quit or reboot.
+                let first = if started.reattached { Some(started.prelude) } else { saved(restore, Some(base)) };
+                if let Some(bytes) = first.filter(|b| !b.is_empty()) {
+                    let _ = on_output.send(InvokeResponseBody::Raw(bytes));
+                }
+                spawn_tmux_reader(app, id, started.stdout, on_output, on_exit);
+                let input = spawn_tmux_writer(started.control.writer());
+                return Ok((PtySession { input, backend: Backend::Tmux(started.control) }, started.reattached));
             }
+            // tmux wouldn't start: run on a plain PTY as before.
+            Err(err) => eprintln!("tmux unavailable, session won't be kept: {err}"),
         }
+    }
+
+    let pair = native_pty_system().openpty(PtySize {
+        rows,
+        cols,
+        pixel_width: 0,
+        pixel_height: 0,
+    })?;
+    if let Some(bytes) = saved(restore, data_dir.as_deref()) {
+        let _ = on_output.send(InvokeResponseBody::Raw(bytes));
+    }
+    if let Some(dir) = dir {
+        cmd.cwd(dir);
     }
 
     let child = pair.slave.spawn_command(cmd)?;
@@ -193,11 +250,46 @@ pub fn spawn_session(
     spawn_reader(app, id, reader, on_output, on_exit);
     let input = spawn_writer(pair.master.take_writer()?);
 
-    Ok(PtySession {
-        master: pair.master,
-        input,
-        child,
-    })
+    Ok((PtySession { input, backend: Backend::Pty { master: pair.master, child } }, false))
+}
+
+/// The scrollback saved for the workspace `restore` names, if any.
+fn saved(restore: Option<&str>, data_dir: Option<&Path>) -> Option<Vec<u8>> {
+    scrollback::load(data_dir?, restore?)
+}
+
+/// Like `spawn_reader`, for a tmux session: tmux's control output is decoded
+/// back into the program's own bytes (see tmux::pump).
+fn spawn_tmux_reader(
+    app: AppHandle,
+    id: SessionId,
+    stdout: Box<dyn Read + Send>,
+    on_output: Channel<InvokeResponseBody>,
+    on_exit: Channel<Option<u32>>,
+) {
+    thread::spawn(move || {
+        tmux::pump(stdout, |bytes| on_output.send(InvokeResponseBody::Raw(bytes)).is_ok());
+        let state = app.state::<PtyState>();
+        let session = state.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+        if let Some(PtySession { backend: Backend::Tmux(mut control), .. }) = session {
+            control.wait();
+        }
+        // tmux doesn't report the program's exit code.
+        let _ = on_exit.send(None);
+    });
+}
+
+/// Like `spawn_writer`, for a tmux session: keystrokes go to tmux as commands.
+fn spawn_tmux_writer(write: impl Fn(&[u8]) -> std::io::Result<()> + Send + 'static) -> Sender<Vec<u8>> {
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    thread::spawn(move || {
+        for bytes in rx {
+            if write(&bytes).is_err() {
+                break; // tmux is gone
+            }
+        }
+    });
+    tx
 }
 
 /// Start a background thread that copies PTY output to the frontend.
@@ -243,10 +335,10 @@ fn spawn_reader(
             map.remove(&id)
             // The lock is released here, before the (possibly slow) wait below.
         };
-        let code = session
-            .as_mut()
-            .and_then(|s| s.child.wait().ok())
-            .map(|status| status.exit_code());
+        let code = match session.as_mut().map(|s| &mut s.backend) {
+            Some(Backend::Pty { child, .. }) => child.wait().ok().map(|status| status.exit_code()),
+            _ => None,
+        };
         let _ = on_exit.send(code);
     });
 }
@@ -278,12 +370,15 @@ fn spawn_writer(mut writer: Box<dyn Write + Send>) -> Sender<Vec<u8>> {
 /// Resize the PTY so full-screen programs (vim, htop) redraw at the new size.
 /// The kernel sends the shell's foreground job a SIGWINCH for us.
 pub fn resize(session: &PtySession, rows: u16, cols: u16) -> anyhow::Result<()> {
-    session.master.resize(PtySize {
-        rows,
-        cols,
-        pixel_width: 0,
-        pixel_height: 0,
-    })
+    match &session.backend {
+        Backend::Pty { master, .. } => master.resize(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        }),
+        Backend::Tmux(control) => Ok(control.resize(rows, cols)?),
+    }
 }
 
 /// How the program in the foreground is reading the terminal, from the PTY's
@@ -315,8 +410,26 @@ fn classify(lflag: libc::tcflag_t) -> InputMode {
 /// Read the PTY's current input mode. `None` where it can't be known
 /// (Windows ConPTY, or the PTY already closed).
 #[cfg(unix)]
-pub fn input_mode(master: &dyn MasterPty) -> Option<InputMode> {
-    let fd = master.as_raw_fd()?;
+pub fn input_mode(session: &PtySession) -> Option<InputMode> {
+    match &session.backend {
+        Backend::Pty { master, .. } => mode_of_fd(master.as_raw_fd()?),
+        // tmux owns the PTY; read the settings from the pane's terminal device.
+        Backend::Tmux(control) => {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::fs::OpenOptionsExt;
+            let tty = control.tty()?;
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+                .open(tty)
+                .ok()?;
+            mode_of_fd(file.as_raw_fd())
+        }
+    }
+}
+
+#[cfg(unix)]
+fn mode_of_fd(fd: std::os::fd::RawFd) -> Option<InputMode> {
     // SAFETY: tcgetattr only writes into the struct we pass; a zeroed termios
     // is a valid starting value and is fully overwritten on success.
     let mut t: libc::termios = unsafe { std::mem::zeroed() };
@@ -327,19 +440,33 @@ pub fn input_mode(master: &dyn MasterPty) -> Option<InputMode> {
 }
 
 #[cfg(not(unix))]
-pub fn input_mode(_master: &dyn MasterPty) -> Option<InputMode> {
+pub fn input_mode(_session: &PtySession) -> Option<InputMode> {
     None
 }
 
 /// Hang up one session and wait for it. Its reader thread then sees EOF and
 /// reports the exit on the session's `on_exit` channel.
-fn stop(mut s: PtySession) {
-    // portable-pty sends SIGHUP (what a terminal closing normally does),
-    // waits briefly, then SIGKILLs if the shell ignores it.
-    let _ = s.child.kill();
-    let _ = s.child.wait();
-    // Dropping `s` closes the master, which hangs up anything else still
-    // attached to the PTY (e.g. a vim the shell started).
+///
+/// A tmux session is ended for good when `end` is set (End Session), and
+/// otherwise only let go of, so it keeps running for the next launch.
+fn stop(s: PtySession, end: bool) {
+    match s.backend {
+        Backend::Pty { mut child, .. } => {
+            // portable-pty sends SIGHUP (what a terminal closing normally does),
+            // waits briefly, then SIGKILLs if the shell ignores it.
+            let _ = child.kill();
+            let _ = child.wait();
+            // Dropping the master hangs up anything else still attached to
+            // the PTY (e.g. a vim the shell started).
+        }
+        Backend::Tmux(mut control) => {
+            if end {
+                control.end();
+            } else {
+                control.detach();
+            }
+        }
+    }
 }
 
 /// Close one session (the sidebar's close button). Unknown ids are ignored:
@@ -351,11 +478,12 @@ pub fn kill(state: &PtyState, id: SessionId) {
         .unwrap_or_else(|e| e.into_inner())
         .remove(&id);
     if let Some(s) = session {
-        stop(s);
+        stop(s, true);
     }
 }
 
-/// Stop every shell and wait for them, so no process outlives the window.
+/// Stop every shell and wait for them, so no process outlives the window,
+/// except sessions kept in tmux: those are left running for next time.
 pub fn shutdown(state: &PtyState) {
     // Take them all out first, then stop them without holding the lock.
     let sessions: Vec<PtySession> = {
@@ -363,7 +491,7 @@ pub fn shutdown(state: &PtyState) {
         map.drain().map(|(_, s)| s).collect()
     };
     for s in sessions {
-        stop(s);
+        stop(s, false);
     }
 }
 
@@ -447,7 +575,7 @@ mod tests {
         });
         let mut seen = Vec::new();
         for _ in 0..20 {
-            if let Some(m) = input_mode(pair.master.as_ref()) {
+            if let Some(m) = pair.master.as_raw_fd().and_then(mode_of_fd) {
                 seen.push(m);
             }
             thread::sleep(std::time::Duration::from_millis(50));

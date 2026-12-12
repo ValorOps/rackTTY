@@ -37,6 +37,8 @@ function closeWindow(): void {
 }
 
 window.addEventListener("keydown", (e) => {
+  // Recording a shortcut: every key belongs to the recorder.
+  if (panel.recording) return;
   const typing = e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && e.target.type !== "range";
   if ((e.key === "Escape" && !typing) || (e.metaKey && e.code === "KeyW")) {
     e.preventDefault();

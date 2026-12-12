@@ -12,7 +12,11 @@ import { ImportDialog } from "./importer";
 import { hostLabel } from "./hosts";
 import { PaneEvents, PaneView, SIDES, SavedTile, Side, SplitDir, Tiles, Workspace, makeFloating, parking, unfloat } from "./panes";
 import { MenuItem, showInfo, showMenu } from "./menu";
-import { adoptSettings, applyAppearance, onSettingsChange, settings } from "./settings";
+import { adoptSettings, applyAppearance, onSettingsChange, setSetting, settings } from "./settings";
+import { ACTIONS, actionFor, comboFor, comboLabel, hint } from "./shortcuts";
+import { editNote, noteFor, noteSummary, onNoteChange } from "./notes";
+import { Command, Palette } from "./palette";
+import { allThemes } from "./themes";
 import { receive, send } from "./settings-sync";
 import { limits } from "./beat";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -109,7 +113,23 @@ const paneEvents: PaneEvents = {
   onInfo: (p, button) => {
     if (p.ws) workspaceInfo(p.ws, button);
   },
+  onNote: (p, button) => {
+    if (p.ws) openNote(p.ws.key, button);
+  },
 };
+
+// ---- sticky notes ----
+
+/** Open the sticky note for a sidebar entry, under `anchor` (or at x, y). */
+function openNote(id: string, anchor: HTMLElement | { x: number; y: number }): void {
+  const at = anchor instanceof HTMLElement ? { x: anchor.getBoundingClientRect().left, y: anchor.getBoundingClientRect().bottom + 4 } : anchor;
+  editNote(id, sidebar.labelOf(id), at.x, at.y, () => current?.main.focus());
+}
+
+onNoteChange((id) => {
+  sidebar.paintNote(id);
+  paintTitles();
+});
 
 // ---- Finder and Get Info ----
 
@@ -126,7 +146,7 @@ function revealFolder(dir: string): void {
 function folderInfo(dir: string): void {
   invoke("folder_info", { path: dir }).catch((err) =>
     alert(
-      `Couldn't show Get Info for ${tildify(dir)}: ${err}\n\nIf macOS asked whether rackTTY may control Finder, allow it in System Settings > Privacy & Security > Automation.`,
+      `Couldn't show Get Info for ${tildify(dir)}: ${err}\n\nIf macOS asked whether Vormux may control Finder, allow it in System Settings > Privacy & Security > Automation.`,
     ),
   );
 }
@@ -194,7 +214,7 @@ function getWorkspace(target: Target): Workspace {
     const cwd = target.kind === "local" ? sidebar.folderOf(key) : undefined;
     ws = {
       key,
-      main: new Session(target, parking, events, { cwd }),
+      main: new Session(target, parking, events, { cwd, persist: true }),
       drawers: {},
       open: { bottom: false, right: false },
       laidOut: false,
@@ -341,6 +361,8 @@ function close(key: string): void {
   const pane = ws.pane;
   pane?.detach();
   workspaces.delete(key);
+  // An ended session starts clean next time.
+  void invoke("scrollback_forget", { key }).catch(() => {});
   for (const s of [ws.main, ...Object.values(ws.drawers)]) {
     if (!s) continue;
     find.forget(s);
@@ -409,6 +431,7 @@ function entryMenu(target: Target, x: number, y: number): void {
     });
   }
   if (target.kind === "host") items.push({ label: "Edit Host…", action: () => sidebar.editHost(target.host.id) });
+  items.push("-", { label: noteFor(key) ? "Edit Note…" : "Add Note…", action: () => openNote(key, { x, y }) });
   const dir = target.kind === "local" ? (ws ? folderOf(ws) : sidebar.folderOf(key)) : "";
   if (dir) {
     items.push("-", { label: "Show in Finder", action: () => revealFolder(dir) }, { label: "Get Info", action: () => folderInfo(dir) });
@@ -522,7 +545,7 @@ function toggleScratch(): void {
     label: "Scratch",
     cwd: cwd || undefined,
   });
-  showFloat(scratch, "Scratch", cwd ? `in ${tildify(cwd)}` : "in your home folder", "⌘J closes it");
+  showFloat(scratch, "Scratch", cwd ? `in ${tildify(cwd)}` : "in your home folder", comboFor("scratch") ? `${comboLabel(comboFor("scratch"))} closes it` : "");
 }
 
 function showFloat(s: Session, title: string, where: string, keyHint: string): void {
@@ -567,7 +590,7 @@ const sidebarToggle = document.getElementById("sidebar-toggle")!;
 
 function setSidebarCollapsed(on: boolean): void {
   document.body.classList.toggle("sidebar-collapsed", on);
-  sidebarToggle.title = on ? "Show sidebar (⌃⌘S)" : "Hide sidebar (⌃⌘S)";
+  sidebarToggle.title = `${on ? "Show" : "Hide"} sidebar${hint("sidebar")}`;
   sidebarToggle.setAttribute("aria-label", on ? "Show sidebar" : "Hide sidebar");
   sidebarToggle.setAttribute("aria-pressed", String(!on));
   localStorage.setItem(SIDEBAR_KEY, on ? "1" : "0");
@@ -583,46 +606,128 @@ setSidebarCollapsed(localStorage.getItem(SIDEBAR_KEY) === "1");
 
 // ---- keys ----
 
+/** What each shortcut does (the keys are in shortcuts.ts and Settings). */
+const actions: Record<string, () => void> = {
+  palette: () => togglePalette(),
+  "split-right": () => newLocal("right"),
+  "split-down": () => newLocal("down"),
+  "drawer-bottom": () => toggleDrawer("bottom"),
+  "drawer-right": () => toggleDrawer("right"),
+  scratch: () => toggleScratch(),
+  find: () => {
+    const s = focused?.visible ? focused : current?.main;
+    if (s) find.open(s);
+  },
+  sidebar: () => toggleSidebar(),
+  settings: () => openSettings(),
+};
+
 // Capture phase, so these never reach the terminal (and the shell).
 window.addEventListener(
   "keydown",
   (e) => {
-    if (e.metaKey && e.ctrlKey && e.code === "KeyS" && !e.altKey && !e.shiftKey) {
-      // ⌃⌘S, the Mac's Show/Hide Sidebar.
-      toggleSidebar();
-      e.preventDefault();
-      e.stopPropagation();
+    // Typing a sticky note: no shortcuts.
+    if (e.target instanceof Element && e.target.closest(".note-card")) return;
+    const action = actionFor(e);
+    // While the palette is open only its own shortcut works (it closes it).
+    if (palette.isOpen && action !== "palette") return;
+    if (action) {
+      actions[action]?.();
+    } else if (e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
+      // ⌘⌥1–9: tool floats.
+      const tool = toolForKey(tools, Number(e.code.slice(5)));
+      if (!tool) return;
+      toggleTool(tool);
+    } else {
       return;
     }
-    if (!e.metaKey || e.ctrlKey) return;
-    let handled = true;
-    if (e.code === "Comma" && !e.altKey && !e.shiftKey) {
-      openSettings();
-    } else if (e.code === "KeyF" && !e.altKey && !e.shiftKey) {
-      const s = focused?.visible ? focused : current?.main;
-      if (s) find.open(s);
-    } else if (e.code === "KeyB" && !e.altKey && !e.shiftKey) {
-      toggleDrawer("bottom");
-    } else if (e.code === "KeyJ" && !e.altKey && !e.shiftKey) {
-      toggleScratch();
-    } else if (e.code === "Backslash" && !e.altKey && !e.shiftKey) {
-      toggleDrawer("right");
-    } else if (e.code === "KeyD" && !e.altKey) {
-      // ⌘D: a new local shell in a pane to the right; ⌘⇧D: below.
-      newLocal(e.shiftKey ? "down" : "right");
-    } else if (e.altKey && /^Digit[1-9]$/.test(e.code)) {
-      const tool = toolForKey(tools, Number(e.code.slice(5)));
-      if (tool) toggleTool(tool);
-    } else {
-      handled = false;
-    }
-    if (handled) {
-      e.preventDefault();
-      e.stopPropagation();
-    }
+    e.preventDefault();
+    e.stopPropagation();
   },
   true,
 );
+
+/** Tooltips that name a shortcut follow the current keys. */
+function paintHints(): void {
+  setSidebarCollapsed(document.body.classList.contains("sidebar-collapsed"));
+  document.getElementById("settings-btn")!.title = `Settings${hint("settings")}`;
+  document.getElementById("scratch-btn")!.title = `Scratch terminal${hint("scratch")}: a throwaway shell in the current folder`;
+  document.getElementById("new-local")!.title = `New local shell${comboFor("split-right") ? ` (${comboLabel(comboFor("split-right"))} opens one in a split)` : ""}`;
+  for (const p of allPanes()) p.setHints(hint("split-right"), hint("split-down"));
+}
+
+// ---- command palette (⌘K) ----
+
+const palette = new Palette();
+const SETTINGS_SECTIONS: [string, string][] = [
+  ["appearance", "Appearance"],
+  ["terminal", "Terminal"],
+  ["heartbeat", "Heartbeat"],
+  ["hosts", "Remote Hosts"],
+  ["workspaces", "Workspaces"],
+  ["shortcuts", "Shortcuts"],
+  ["about", "About"],
+];
+
+function paletteCommands(): Command[] {
+  const out: Command[] = [];
+  const noted = (id: string, detail: string) => [detail, noteSummary(id)].filter(Boolean).join(" · ");
+  for (const id of sidebar.localIds()) {
+    const target = sidebar.localTarget(id);
+    if (!target) continue;
+    const [name, addr] = sidebar.localText(id);
+    out.push({ group: "Workspace", title: name, detail: noted(id, addr), run: () => open(target) });
+  }
+  for (const h of sidebar.getHosts()) {
+    out.push({ group: "Host", title: h.name, detail: noted(h.id, hostLabel(h)), run: () => open({ kind: "host", host: h }) });
+  }
+  for (const a of ACTIONS) {
+    if (a.id === "palette") continue;
+    out.push({ group: "Action", title: a.title, keys: comboLabel(comboFor(a.id)), run: () => actions[a.id]?.() });
+  }
+  const click = (id: string) => () => document.getElementById(id)!.click();
+  out.push(
+    { group: "Action", title: "New local shell", run: () => newLocal() },
+    { group: "Action", title: "Add host…", run: click("add-host") },
+    { group: "Action", title: "Import hosts from ~/.ssh/config…", run: click("import-hosts") },
+    { group: "Action", title: "Edit tools…", run: click("tools-btn") },
+    { group: "Action", title: "Keep Awake: next mode", run: click("awake-btn") },
+  );
+  const ws = current;
+  if (ws) {
+    const pane = ws.pane;
+    out.push({
+      group: "Action",
+      title: noteFor(ws.key) ? "Edit note for this pane" : "Add a note to this pane",
+      run: () => openNote(ws.key, pane ? { x: pane.el.getBoundingClientRect().left + 12, y: pane.el.getBoundingClientRect().top + 40 } : { x: 240, y: 60 }),
+    });
+    if (pane) {
+      out.push(
+        { group: "Action", title: pane.floating ? "Dock this pane" : "Float this pane", run: () => toggleFloat(pane) },
+        { group: "Action", title: "Close this pane (session keeps running)", run: () => closePane(pane) },
+      );
+    }
+    out.push({ group: "Action", title: "End this session", run: () => close(ws.key) });
+    const dir = folderOf(ws);
+    if (dir) out.push({ group: "Action", title: "Show this folder in Finder", run: () => revealFolder(dir) });
+  }
+  for (const t of tools) {
+    out.push({ group: "Tool", title: t.name, detail: t.command, keys: t.key ? `⌘⌥${t.key}` : "", run: () => toggleTool(t) });
+  }
+  for (const th of allThemes()) {
+    out.push({ group: "Theme", title: th.name, detail: th.dark ? "dark" : "light", run: () => setSetting("theme", th.id) });
+  }
+  for (const [id, title] of SETTINGS_SECTIONS) {
+    out.push({ group: "Settings", title, run: () => openSettings(id) });
+  }
+  return out;
+}
+
+function togglePalette(): void {
+  if (palette.isOpen) return palette.close();
+  const back = focused?.visible ? focused : current?.main;
+  palette.open(paletteCommands(), () => back?.focus());
+}
 
 // ---- title bars ----
 
@@ -656,6 +761,7 @@ function paintTitles(): void {
     const name = s.running && c.phase === "running" && c.command ? c.command : idle;
     const where = s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
     p.setTitle(name, where);
+    p.setNote(noteSummary(p.ws!.key), noteFor(p.ws!.key));
     p.el.classList.toggle("remote", !local);
     p.el.classList.toggle("no-folder", local && !folderOf(p.ws!));
   }
@@ -760,6 +866,21 @@ function restoreState(): boolean {
 
 window.addEventListener("beforeunload", saveState);
 
+// ---- scrollback that comes back after a restart ----
+
+/** Save each workspace's recent scrollback if it changed (see scrollback.rs). */
+function saveScrollback(): void {
+  if (!restored || !settings.reopenLast) return;
+  for (const ws of workspaces.values()) {
+    if (!ws.main.dirty) continue;
+    void invoke("scrollback_save", { key: ws.key, data: ws.main.snapshot() }).catch(() => {});
+  }
+}
+window.setInterval(saveScrollback, 15000);
+// Also when the window loses focus or closes, so the last lines make it.
+window.addEventListener("blur", saveScrollback);
+window.addEventListener("pagehide", saveScrollback);
+
 // ---- settings ----
 
 /** Apply the settings to the window and every open terminal. */
@@ -768,6 +889,7 @@ function applySettings(): void {
   limits.quietMs = settings.quietSeconds * 1000;
   limits.stuckMs = Math.max(settings.stuckSeconds, settings.quietSeconds + 1) * 1000;
   for (const s of allSessions()) s.applySettings();
+  paintHints();
   // The window buttons and the sidebar's frosted glass follow the theme.
   if ("__TAURI_INTERNALS__" in window) void getCurrentWindow().setTheme(theme.dark ? "dark" : "light").catch(() => {});
 }
@@ -814,6 +936,7 @@ const sidebar = new Sidebar({
   onClose: close,
   onNewLocal: () => newLocal(),
   onContextMenu: entryMenu,
+  onNote: (id, anchor) => openNote(id, anchor),
   onRender: () => status.repaint(),
   onHostsChanged: (hosts) => {
     status.setHosts(hosts);
@@ -822,7 +945,7 @@ const sidebar = new Sidebar({
     for (const key of [...workspaces.keys()]) if (!key.startsWith("local") && !ids.has(key)) close(key);
   },
 });
-// Hosts that need you float up, and notify when rackTTY is in the background.
+// Hosts that need you float up, and notify when Vormux is in the background.
 const attention = new Attention(sidebar, (s) => s.visible);
 // Live up/down badges for the saved hosts.
 const status = new StatusPoller((id) => sidebar.badgeFor(id));

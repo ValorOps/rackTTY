@@ -11,7 +11,7 @@ const INTERVAL_MS = 5000;
  *   that port, an sshd too busy to answer, a load balancer with no backend)
  * - red: down; grey: not known yet
  * - a ring around it: you have a session open to it right now
- * It probes again straight away when the Mac wakes or rackTTY comes to the
+ * It probes again straight away when the Mac wakes or Vormux comes to the
  * front, so the badges aren't minutes stale after a lid close.
  */
 export class StatusPoller {
