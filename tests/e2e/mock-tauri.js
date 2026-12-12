@@ -162,6 +162,12 @@
       log.openedIssues = (log.openedIssues ?? 0) + 1;
     },
     "plugin:app|version": () => "0.1.0",
+    reveal_folder({ path }) {
+      log.revealed = path;
+    },
+    folder_info({ path }) {
+      log.infoFor = path;
+    },
     "plugin:window|set_theme"({ value }) {
       log.windowTheme = value;
     },

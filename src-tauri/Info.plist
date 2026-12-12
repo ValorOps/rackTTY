@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Get Info on a pane's folder asks Finder to open its info window. -->
+  <key>NSAppleEventsUsageDescription</key>
+  <string>rackTTY asks Finder to show Get Info for the folder your terminal is in.</string>
+</dict>
+</plist>

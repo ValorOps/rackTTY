@@ -91,6 +91,11 @@ export class StatusPoller {
     badge.classList.toggle("connected", connected);
     badge.title = (connected ? "Connected. " : "") + describe(h, r);
   }
+
+  /** The host's status in words, as on its badge (for the info popover). */
+  statusOf(h: Host): string {
+    return describe(h, this.results.get(h.id));
+  }
 }
 
 /** Badge tooltip. */

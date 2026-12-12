@@ -11,7 +11,7 @@ import { Tool, ToolsDialog, loadTools, saveTools, toolForKey } from "./tools";
 import { ImportDialog } from "./importer";
 import { hostLabel } from "./hosts";
 import { PaneEvents, PaneView, SIDES, SavedTile, Side, SplitDir, Tiles, Workspace, makeFloating, parking, unfloat } from "./panes";
-import { MenuItem, showMenu } from "./menu";
+import { MenuItem, showInfo, showMenu } from "./menu";
 import { applyAppearance, onSettingsChange, settings } from "./settings";
 import { SettingsDialog } from "./settings-ui";
 import { limits } from "./beat";
@@ -102,7 +102,55 @@ const paneEvents: PaneEvents = {
     newLocal(dir);
   },
   onToggleFloat: (p) => toggleFloat(p),
+  onReveal: (p) => {
+    const dir = p.ws ? folderOf(p.ws) : "";
+    if (dir) revealFolder(dir);
+  },
+  onInfo: (p, button) => {
+    if (p.ws) workspaceInfo(p.ws, button);
+  },
 };
+
+// ---- Finder and Get Info ----
+
+/** The folder a local workspace's shell is in (or was last in); "" for hosts. */
+function folderOf(ws: Workspace): string {
+  if (ws.main.target.kind !== "local") return "";
+  return ws.main.commands.cwd || sidebar.folderOf(ws.key) || "";
+}
+
+function revealFolder(dir: string): void {
+  invoke("reveal_folder", { path: dir }).catch((err) => alert(`Couldn't open ${tildify(dir)} in Finder: ${err}`));
+}
+
+function folderInfo(dir: string): void {
+  invoke("folder_info", { path: dir }).catch((err) =>
+    alert(
+      `Couldn't show Get Info for ${tildify(dir)}: ${err}\n\nIf macOS asked whether rackTTY may control Finder, allow it in System Settings > Privacy & Security > Automation.`,
+    ),
+  );
+}
+
+/** Get Info: Finder's window for a local folder, a small card for a host. */
+function workspaceInfo(ws: Workspace, anchor: HTMLElement): void {
+  const target = ws.main.target;
+  if (target.kind === "local") {
+    const dir = folderOf(ws);
+    if (dir) folderInfo(dir);
+    return;
+  }
+  const h = target.host;
+  const c = ws.main.commands;
+  showInfo(anchor, h.name, [
+    ["Address", h.host],
+    ["User", h.user || "from your ssh config"],
+    ["Port", String(h.port)],
+    ["Session", ws.main.running ? "Connected" : "Not connected"],
+    ["Status", status.statusOf(h)],
+    ...(c.cwd ? ([["Folder on host", c.cwd]] as [string, string][]) : []),
+    ["Command tracking", h.shellIntegration ? "On" : "Off"],
+  ]);
+}
 
 const tiles = new Tiles(tilesEl, (focusedPane = new PaneView(paneEvents)));
 focusedPane.setFocused(true);
@@ -361,6 +409,10 @@ function entryMenu(target: Target, x: number, y: number): void {
     });
   }
   if (target.kind === "host") items.push({ label: "Edit Host…", action: () => sidebar.editHost(target.host.id) });
+  const dir = target.kind === "local" ? (ws ? folderOf(ws) : sidebar.folderOf(key)) : "";
+  if (dir) {
+    items.push("-", { label: "Show in Finder", action: () => revealFolder(dir) }, { label: "Get Info", action: () => folderInfo(dir) });
+  }
   showMenu(x, y, items);
 }
 
@@ -604,6 +656,8 @@ function paintTitles(): void {
     const name = s.running && c.phase === "running" && c.command ? c.command : idle;
     const where = s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
     p.setTitle(name, where);
+    p.el.classList.toggle("remote", !local);
+    p.el.classList.toggle("no-folder", local && !folderOf(p.ws!));
   }
 }
 

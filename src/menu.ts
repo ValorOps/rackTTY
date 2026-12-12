@@ -41,6 +41,36 @@ export function showMenu(x: number, y: number, items: MenuItem[]): void {
   menu.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")?.focus();
 }
 
+/**
+ * A small info card under a button (a remote pane's "Get Info"): label and
+ * value rows. Closes like a menu.
+ */
+export function showInfo(anchor: HTMLElement, title: string, rows: [string, string][]): void {
+  closeMenu();
+  const card = document.createElement("div");
+  card.className = "context-menu info-card";
+  card.setAttribute("role", "dialog");
+  card.setAttribute("aria-label", title);
+  const h = document.createElement("div");
+  h.className = "info-title";
+  h.textContent = title;
+  const dl = document.createElement("dl");
+  for (const [k, v] of rows) {
+    const dt = document.createElement("dt");
+    dt.textContent = k;
+    const dd = document.createElement("dd");
+    dd.textContent = v;
+    dl.append(dt, dd);
+  }
+  card.append(h, dl);
+  document.body.append(card);
+  const a = anchor.getBoundingClientRect();
+  const r = card.getBoundingClientRect();
+  card.style.left = `${Math.max(6, Math.min(a.right - r.width, window.innerWidth - r.width - 6))}px`;
+  card.style.top = `${Math.min(a.bottom + 4, window.innerHeight - r.height - 6)}px`;
+  open = card;
+}
+
 window.addEventListener("mousedown", (e) => {
   if (open && !open.contains(e.target as Node)) closeMenu();
 }, true);
