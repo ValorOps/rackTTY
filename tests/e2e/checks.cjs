@@ -445,4 +445,30 @@ module.exports["reopen and new-shell folder settings"] = async (page) => {
   assert.equal(await page.locator("#tiles .pane-view").count(), 1);
 };
 
+module.exports["finder and get info from the pane title bar"] = async (page) => {
+  await enter(page, "cd /Users/dillan/claude/rackTTY");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-detail").textContent === "~/claude/rackTTY");
+  const head = page.locator(".pane-view.focused .pane-head");
+  await head.hover();
+  await head.locator(".pane-btn.finder").click();
+  await page.waitForFunction(() => window.__mock.revealed === "/Users/dillan/claude/rackTTY");
+  await head.locator(".pane-btn.info").click();
+  await page.waitForFunction(() => window.__mock.infoFor === "/Users/dillan/claude/rackTTY");
+  // The sidebar's right-click menu has them too.
+  await entry(page, "local").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Show in Finder" }).waitFor();
+  await page.keyboard.press("Escape");
+  // A host pane: no Finder; Get Info shows the host.
+  await entry(page, "h1").click();
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused").classList.contains("remote"));
+  await head.hover();
+  assert.equal(await head.locator(".pane-btn.finder").isVisible(), false);
+  await head.locator(".pane-btn.info").click();
+  const card = page.locator(".info-card");
+  await card.waitFor();
+  assert.match(await card.innerText(), /Address\s+192\.168\.8\.30/);
+  await page.keyboard.press("Escape");
+  await card.waitFor({ state: "detached" });
+};
+
 module.exports.helpers = { type, enter, entry, screen };

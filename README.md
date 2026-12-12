@@ -100,6 +100,10 @@ zsh then starts with your normal startup files only, and the line falls back to 
 
 rackTTY aims for a quiet, native Mac look: a frosted sidebar (macOS vibrancy), a title bar over the terminal showing what's running and where, soft charcoal colors and Apple's system colors. The heartbeat line and the host glow are meant to be the only bright color on screen. The frosted sidebar needs the window to be transparent, which Tauri enables through `macOSPrivateApi`. That's fine for a direct download but not allowed in the Mac App Store.
 
+## Finder and Get Info
+
+Hover a pane's title bar for two more buttons. The folder button opens the shell's current folder in Finder. The **i** button opens Finder's Get Info window for that folder; the first time, macOS asks whether rackTTY may control Finder. On a remote host's pane there's no Finder button, and **i** shows the host's address, user, port, connection and status. Right-clicking a workspace in the sidebar offers **Show in Finder** and **Get Info** too.
+
 ## Settings
 
 The gear at the top right of the sidebar (or **⌘,**) opens Settings:

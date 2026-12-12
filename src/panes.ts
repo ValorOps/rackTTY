@@ -26,6 +26,10 @@ export interface PaneEvents {
   onSplit: (p: PaneView, dir: SplitDir) => void;
   /** Float a tiled pane, or put a floating one back in the tiles. */
   onToggleFloat: (p: PaneView) => void;
+  /** Open the pane's folder in Finder. */
+  onReveal: (p: PaneView) => void;
+  /** Get Info on the pane's folder (or the host, for a remote pane). */
+  onInfo: (p: PaneView, button: HTMLElement) => void;
 }
 
 export type SplitDir = "right" | "down";
@@ -40,6 +44,8 @@ export const parking = (() => {
 })();
 
 const ICONS = {
+  finder: '<svg viewBox="0 0 16 16"><path d="M1.75 4.25a1 1 0 0 1 1-1h3.4l1.5 1.5h5.6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z"/></svg>',
+  info: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.25v4M8 4.9v.1"/></svg>',
   right: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M8 2.5v11"/></svg>',
   down: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 8h12"/></svg>',
   float: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><rect x="7" y="7" width="5" height="4" rx="1"/></svg>',
@@ -75,7 +81,7 @@ export class PaneView {
     spacer.className = "spacer";
     const buttons = document.createElement("span");
     buttons.className = "pane-buttons";
-    const button = (cls: string, title: string, svg: string, act: () => void) => {
+    const button = (cls: string, title: string, svg: string, act: (b: HTMLButtonElement) => void) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = `pane-btn ${cls}`;
@@ -85,10 +91,12 @@ export class PaneView {
       b.addEventListener("mousedown", (e) => e.stopPropagation()); // not a drag
       b.addEventListener("click", (e) => {
         e.stopPropagation();
-        act();
+        act(b);
       });
       buttons.append(b);
     };
+    button("finder", "Open this folder in Finder", ICONS.finder, () => events.onReveal(this));
+    button("info", "Get Info", ICONS.info, (b) => events.onInfo(this, b));
     button("split-right", "Split right (⌘D opens a local shell there)", ICONS.right, () => events.onSplit(this, "right"));
     button("split-down", "Split down (⌘⇧D opens a local shell there)", ICONS.down, () => events.onSplit(this, "down"));
     button("float", "Float / dock this pane", ICONS.float, () => events.onToggleFloat(this));

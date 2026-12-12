@@ -141,6 +141,72 @@ fn shell_name() -> String {
     pty::shell_name(&pty::user_shell())
 }
 
+/// A folder from a pane (its shell's OSC 7 path): must be an absolute path
+/// to a folder that exists, so nothing else gets opened.
+fn checked_folder(path: &str) -> Result<std::path::PathBuf, String> {
+    let p = std::path::PathBuf::from(path);
+    if !p.is_absolute() {
+        return Err(format!("not an absolute path: {path}"));
+    }
+    if !p.is_dir() {
+        return Err(format!("no such folder: {path}"));
+    }
+    Ok(p)
+}
+
+/// Open a pane's folder in Finder.
+#[tauri::command]
+fn reveal_folder(path: String) -> Result<(), String> {
+    let p = checked_folder(&path)?;
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(not(target_os = "macos"))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener)
+        .arg(p)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Show Finder's Get Info window for a pane's folder. The path goes to the
+/// script as an argument, never into the script text.
+#[tauri::command]
+fn folder_info(path: String) -> Result<(), String> {
+    let p = checked_folder(&path)?;
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("osascript")
+            .args([
+                "-e",
+                "on run argv",
+                "-e",
+                "tell application \"Finder\"",
+                "-e",
+                "open information window of (POSIX file (item 1 of argv) as alias)",
+                "-e",
+                "activate",
+                "-e",
+                "end tell",
+                "-e",
+                "end run",
+            ])
+            .arg(p)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = p;
+        Err("Get Info is only available on macOS so far.".into())
+    }
+}
+
 /// Settings > About > Report an Issue: open the issue page in the browser.
 /// The URL is fixed here, so the frontend can't open anything else.
 #[tauri::command]
@@ -180,7 +246,9 @@ pub fn run() {
             ssh_config_hosts,
             keep_awake,
             shell_name,
-            open_issue_page
+            open_issue_page,
+            reveal_folder,
+            folder_info
         ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())
@@ -200,4 +268,21 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checked_folder;
+
+    #[test]
+    fn folders_must_be_absolute_and_exist() {
+        assert!(checked_folder("/").is_ok());
+        assert!(checked_folder("relative/path").is_err());
+        assert!(checked_folder("/no/such/folder/racktty-test").is_err());
+        // A file is not a folder.
+        let file = std::env::temp_dir().join("racktty-checked-folder-test");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(checked_folder(file.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_file(file);
+    }
 }

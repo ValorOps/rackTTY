@@ -457,7 +457,7 @@ body.resizing * {
   padding: 5px;
   border: 1px solid rgb(var(--fg-rgb) / 0.12);
   border-radius: 8px;
-  background: rgb(40 40 42 / 0.96);
+  background: color-mix(in srgb, var(--panel-raised) 96%, transparent);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.5);
@@ -1340,4 +1340,40 @@ input.switch:checked::after {
 }
 .theme-card:hover .theme-remove {
   display: block;
+}
+
+/* ---- Finder and Get Info (pane title bar) ---- */
+
+/* A little space between the folder buttons and the layout ones. */
+.pane-btn.info {
+  margin-right: 6px;
+}
+/* A remote pane's folder is on the host: no Finder. */
+.pane-view.remote .pane-btn.finder,
+.pane-view.no-folder .pane-btn.finder {
+  display: none;
+}
+.info-card {
+  min-width: 240px;
+  max-width: 340px;
+  padding: 10px 12px;
+  color: var(--text);
+}
+.info-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.info-card dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+.info-card dt {
+  color: var(--muted);
+}
+.info-card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
