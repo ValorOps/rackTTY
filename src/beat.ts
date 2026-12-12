@@ -9,6 +9,9 @@ export const QUIET_MS = 5000;
 /** ...and red after this long. */
 export const STUCK_MS = 30000;
 
+/** The amber and red limits in use (Settings > Heartbeat changes them). */
+export const limits = { quietMs: QUIET_MS, stuckMs: STUCK_MS };
+
 /**
  * What the heartbeat line shows:
  * - idle:    at the shell prompt, nothing running
@@ -76,8 +79,8 @@ export function beat(i: BeatInputs): Beat {
   // Silence is counted from the last output, or from the command's start if
   // it has printed nothing yet.
   const silentFor = i.now - Math.max(i.lastOutputAt, i.commandStartedAt);
-  if (silentFor >= STUCK_MS) return "stuck";
-  if (silentFor >= QUIET_MS) return "quiet";
+  if (silentFor >= limits.stuckMs) return "stuck";
+  if (silentFor >= limits.quietMs) return "quiet";
   return "busy";
 }
 

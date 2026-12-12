@@ -1,3 +1,4 @@
+import { settings, terminalOptions } from "./settings";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -32,33 +33,6 @@ export interface SessionOptions {
   cwd?: string;
 }
 
-/**
- * "Quiet native Mac" colors: a soft charcoal background that matches the
- * window, gentle ANSI colors, and Apple's system blue for the cursor.
- */
-const THEME = {
-  background: "#1c1c1e",
-  foreground: "#e5e5e7",
-  cursor: "#0a84ff",
-  cursorAccent: "#1c1c1e",
-  selectionBackground: "#3a4a63",
-  black: "#2c2c2e",
-  red: "#ff6961",
-  green: "#63d17f",
-  yellow: "#f2c55c",
-  blue: "#5aa9ff",
-  magenta: "#c38bef",
-  cyan: "#5fd4d8",
-  white: "#d1d1d6",
-  brightBlack: "#6e6e73",
-  brightRed: "#ff8a84",
-  brightGreen: "#86e29b",
-  brightYellow: "#ffd97a",
-  brightBlue: "#82bfff",
-  brightMagenta: "#d6aaf7",
-  brightCyan: "#86e5e8",
-  brightWhite: "#f5f5f7",
-};
 
 /** With no shell integration there's no prompt marker: type the command once
  * output has been quiet this long. */
@@ -111,13 +85,14 @@ export class Session {
     container.append(this.el);
 
     this.term = new Terminal({
-      fontFamily: '"SF Mono", SFMono-Regular, Menlo, Monaco, monospace',
-      fontSize: 13,
-      lineHeight: 1.15,
-      cursorBlink: true,
+      ...terminalOptions(), // font, cursor, theme... (Settings)
       // Search highlights (RKTTY-41) use the decoration API.
       allowProposedApi: true,
-      theme: THEME,
+    });
+    // Settings > Terminal > Copy on select.
+    this.term.onSelectionChange(() => {
+      const text = settings.copyOnSelect ? this.term.getSelection() : "";
+      if (text) void navigator.clipboard?.writeText(text).catch(() => {});
     });
     // FitAddon computes rows/cols from the element's pixel size.
     this.term.loadAddon(this.fit);
@@ -274,6 +249,12 @@ export class Session {
         this.starting = false;
         this.term.writeln(`\x1b[31mFailed to start: ${err}\x1b[0m`);
       });
+  }
+
+  /** Pick up changed settings (theme, font, cursor...). */
+  applySettings(): void {
+    Object.assign(this.term.options, terminalOptions());
+    if (this.visible) this.refit();
   }
 
   /** End the shell (if running) and free the terminal. */
