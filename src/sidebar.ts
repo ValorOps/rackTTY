@@ -14,7 +14,7 @@ export interface SidebarOptions {
   onHostsChanged?: (hosts: Host[]) => void;
   /** Called when the user clicks an entry's close button. */
   onClose?: (id: string) => void;
-  /** Called when the user clicks + on the Local shell row. */
+  /** Called when the user clicks + on the Workspaces header. */
   onNewLocal?: () => void;
   /** Called after the list is redrawn (its badges are new elements). */
   onRender?: () => void;
@@ -42,7 +42,12 @@ export class Sidebar {
   private needsYou = new Set<string>();
   /** Extra local sessions opened with +, listed under Local shell. */
   private extraLocals: { id: string; name: string }[] = [];
+  /** The folder each local shell is in (from OSC 7), shown as its name. */
+  private folders = new Map<string, string>();
 
+  /** Local shells, named after their folder. */
+  private workspaceList = document.getElementById("workspace-list") as HTMLUListElement;
+  /** Saved remote hosts. */
   private list = document.getElementById("host-list") as HTMLUListElement;
   private dialog = document.getElementById("host-dialog") as HTMLDialogElement;
   private form = document.getElementById("host-form") as HTMLFormElement;
@@ -52,6 +57,7 @@ export class Sidebar {
 
   constructor(private opts: SidebarOptions) {
     document.getElementById("add-host")!.addEventListener("click", () => this.openForm(null));
+    document.getElementById("new-local")!.addEventListener("click", () => this.opts.onNewLocal?.());
     document.getElementById("host-cancel")!.addEventListener("click", () => this.dialog.close());
     this.form.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -86,7 +92,7 @@ export class Sidebar {
 
   setShown(ids: Iterable<string>): void {
     this.shown = new Set(ids);
-    for (const li of this.list.querySelectorAll<HTMLLIElement>(".host")) {
+    for (const li of this.allEntries()) {
       li.classList.toggle("shown", this.shown.has(li.dataset.id!));
     }
   }
@@ -104,7 +110,7 @@ export class Sidebar {
 
   setActive(id: string): void {
     this.activeId = id;
-    for (const li of this.list.querySelectorAll<HTMLLIElement>(".host")) {
+    for (const li of this.allEntries()) {
       li.classList.toggle("active", li.dataset.id === id);
     }
   }
@@ -116,6 +122,7 @@ export class Sidebar {
   }
 
   removeLocal(id: string): void {
+    this.folders.delete(id);
     this.extraLocals = this.extraLocals.filter((l) => l.id !== id);
     this.render();
   }
@@ -139,7 +146,36 @@ export class Sidebar {
   }
 
   private entryFor(id: string): HTMLLIElement | null {
-    return this.list.querySelector(`.host[data-id="${CSS.escape(id)}"]`);
+    return document.querySelector(`.entry-list .host[data-id="${CSS.escape(id)}"]`);
+  }
+
+  private allEntries(): HTMLLIElement[] {
+    return [...document.querySelectorAll<HTMLLIElement>(".entry-list .host")];
+  }
+
+  /**
+   * A local shell moved to another folder: name its entry after the folder
+   * ("rackTTY"), with the path below (~/claude/rackTTY).
+   */
+  setFolder(id: string, path: string): void {
+    if ((this.folders.get(id) ?? "") === path) return;
+    if (path) this.folders.set(id, path);
+    else this.folders.delete(id); // session closed: back to "Local shell"
+    const li = this.entryFor(id);
+    if (!li) return;
+    const [name, addr] = this.localText(id);
+    li.querySelector(".host-name")!.textContent = name;
+    li.querySelector(".host-addr")!.textContent = addr;
+    li.dataset.addr = addr;
+    this.paintGlow(li);
+  }
+
+  /** Name and second line of a local shell's entry. */
+  private localText(id: string): [string, string] {
+    const path = this.folders.get(id);
+    const fallback = this.extraLocals.find((l) => l.id === id)?.name ?? "Local shell";
+    if (!path) return [fallback, "this Mac"];
+    return [folderName(path), tildify(path)];
   }
 
   /** Classes and tooltip for an entry's glow, from `glows`. */
@@ -162,23 +198,13 @@ export class Sidebar {
   // ---- rendering ----
 
   private render(): void {
+    this.workspaceList.replaceChildren();
     this.list.replaceChildren();
-    const local = this.entry(LOCAL_ID, "Local shell", "this Mac", "local", { kind: "local" });
-    // + opens another local shell alongside this one.
-    const add = document.createElement("button");
-    add.className = "host-edit";
-    add.title = "New local shell";
-    add.textContent = "+";
-    add.addEventListener("click", (e) => {
-      e.stopPropagation(); // don't also switch to the first local shell
-      this.opts.onNewLocal?.();
-    });
-    local.append(add);
-    this.list.append(local);
-    for (const l of this.extraLocals) {
-      this.list.append(
-        this.entry(l.id, l.name, "this Mac", "local", { kind: "local", id: l.id, name: l.name }),
-      );
+    const locals = [{ id: LOCAL_ID, name: "Local shell" }, ...this.extraLocals];
+    for (const l of locals) {
+      const [name, addr] = this.localText(l.id);
+      const target: Target = l.id === LOCAL_ID ? { kind: "local" } : { kind: "local", id: l.id, name: l.name };
+      this.workspaceList.append(this.entry(l.id, name, addr, "local", target));
     }
     for (const h of this.hosts) {
       const li = this.entry(h.id, h.name, hostLabel(h), "", { kind: "host", host: h });
@@ -196,7 +222,7 @@ export class Sidebar {
     if (this.hosts.length === 0) {
       const empty = document.createElement("li");
       empty.className = "sidebar-empty";
-      empty.textContent = "No saved hosts yet.";
+      empty.textContent = "No saved hosts yet. Add one with +, or import your ssh config.";
       this.list.append(empty);
     }
     this.opts.onRender?.();
@@ -214,8 +240,18 @@ export class Sidebar {
     li.dataset.id = id;
     li.classList.toggle("active", id === this.activeId);
 
-    const badge = document.createElement("span");
-    badge.className = `badge ${badgeClass}`.trim();
+    // Hosts get a status dot; local shells a folder.
+    let badge: Element;
+    if (badgeClass === "local") {
+      badge = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      badge.setAttribute("viewBox", "0 0 16 16");
+      badge.setAttribute("class", "folder-icon");
+      badge.setAttribute("aria-hidden", "true");
+      badge.innerHTML = '<path d="M1.75 4.25a1 1 0 0 1 1-1h3.4l1.5 1.5h5.6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H2.75a1 1 0 0 1-1-1z" />';
+    } else {
+      badge = document.createElement("span");
+      badge.className = `badge ${badgeClass}`.trim();
+    }
 
     const text = document.createElement("div");
     text.className = "host-text";
@@ -356,4 +392,15 @@ export class Sidebar {
     this.formError.textContent = message;
     this.formError.hidden = false;
   }
+}
+
+/** /Users/name/x as ~/x, for display. */
+export function tildify(path: string): string {
+  return path.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
+}
+
+/** The last part of a path ("rackTTY"); "/" for the root. */
+export function folderName(path: string): string {
+  const parts = path.split("/").filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "/";
 }

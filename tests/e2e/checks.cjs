@@ -33,17 +33,14 @@ module.exports = {
   },
 
   async "plus opens numbered local shells and reuses numbers"(page) {
-    const plus = entry(page, "local").locator(".host-edit");
-    await entry(page, "local").hover();
+    const plus = page.locator("#new-local");
     await plus.click();
     await entry(page, "local-2").waitFor();
-    await entry(page, "local").hover();
     await plus.click();
     await entry(page, "local-3").waitFor();
     await entry(page, "local-2").hover();
     await entry(page, "local-2").locator(".host-close").click();
     await entry(page, "local-2").waitFor({ state: "detached" });
-    await entry(page, "local").hover();
     await plus.click();
     await entry(page, "local-2").waitFor();
   },
@@ -102,7 +99,7 @@ module.exports = {
     assert.match(await badge("h1").getAttribute("title"), /^Connected\. SSH up/);
     // Badges survive the list redrawing (here: opening another local shell).
     await entry(page, "local").hover();
-    await entry(page, "local").locator(".host-edit").click();
+    await page.locator("#new-local").click();
     await entry(page, "local-2").waitFor();
     assert.ok(await badge("h1").evaluate((b) => b.classList.contains("up") && b.classList.contains("connected")));
   },
@@ -268,7 +265,7 @@ module.exports = {
     await page.keyboard.press("Meta+d");
     await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
     await entry(page, "local-2").waitFor();
-    assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "Local shell 2");
+    assert.equal(await page.locator(".pane-view.focused .pane-name").textContent(), "zsh");
     await page.keyboard.press("Meta+Shift+d");
     await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 3);
     // Ending the session from the sidebar closes its pane.
@@ -287,4 +284,23 @@ module.exports = {
     assert.ok(left0 - left1 > 100, `${left0} -> ${left1}`);
   },
 };
+module.exports["workspaces are named after their folder, apart from remote hosts"] = async (page) => {
+  // Local shells and saved hosts sit in separate sections.
+  assert.equal(await page.locator('#workspace-list .host[data-id="local"]').count(), 1);
+  assert.equal(await page.locator('#host-list .host[data-id="h1"]').count(), 1);
+  assert.equal(await page.locator("#host-list .host[data-id^=local]").count(), 0);
+  // Idle: the shell's name and folder, and the entry is named after the folder.
+  const title = page.locator(".pane-view.focused .pane-name");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "dillan");
+  assert.equal(await title.textContent(), "zsh");
+  assert.equal(await page.locator(".pane-view.focused .pane-detail").textContent(), "~");
+  await enter(page, "cd /Users/dillan/claude/rackTTY");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "rackTTY");
+  assert.equal(await entry(page, "local").locator(".host-addr").textContent(), "~/claude/rackTTY");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-detail").textContent === "~/claude/rackTTY");
+  // Running: the command line.
+  await enter(page, "sleep 5");
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-name").textContent === "sleep 5");
+};
+
 module.exports.helpers = { type, enter, entry, screen };

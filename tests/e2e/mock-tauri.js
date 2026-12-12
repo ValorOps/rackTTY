@@ -157,6 +157,7 @@
       { alias: "jump-fw", hostName: "fw.example.net", user: "", port: 2222 },
       { alias: "R630", hostName: "192.168.8.30", user: "root", port: 22 },
     ],
+    shell_name: () => "zsh",
     keep_awake({ on }) {
       log.awake = on;
     },

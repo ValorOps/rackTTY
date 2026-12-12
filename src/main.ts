@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import "@xterm/xterm/css/xterm.css";
-import { Sidebar, Target } from "./sidebar";
+import { Sidebar, Target, tildify } from "./sidebar";
 import { StatusPoller } from "./status";
 import { BeatReading, TICK_MS, paintLine } from "./heartbeat";
 import { Session, SessionEvents, keyFor } from "./session";
@@ -292,6 +292,7 @@ function close(key: string): void {
   // An extra local shell disappears from the sidebar; the first one and
   // hosts stay listed so you can start them again.
   if (key.startsWith("local-")) sidebar.removeLocal(key);
+  else if (key === "local") sidebar.setFolder(key, "");
   sidebar.setGlow(key, null);
   status.setConnected(key, false);
   attention.forget(key);
@@ -305,7 +306,7 @@ function close(key: string): void {
   }
 }
 
-/** The sidebar's + on Local shell (or ⌘D / ⌘⇧D): open another local
+/** The sidebar's + on Workspaces (or ⌘D / ⌘⇧D): open another local
  * session, numbered with the lowest free number ("Local shell 2", 3...). */
 function newLocal(where: Where = "here"): void {
   let n = 2;
@@ -442,11 +443,6 @@ function toggleScratch(): void {
   showFloat(scratch, "Scratch", cwd ? `in ${tildify(cwd)}` : "in your home folder", "⌘J closes it");
 }
 
-/** /Users/name/x as ~/x, for display. */
-function tildify(path: string): string {
-  return path.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
-}
-
 function showFloat(s: Session, title: string, where: string, keyHint: string): void {
   if (floatShown && floatShown !== s) hideFloat(false);
   floatShown = s;
@@ -518,17 +514,34 @@ window.addEventListener(
 
 // ---- title bars ----
 
+/** The local shell's name ("zsh"), shown while a local pane is idle. */
+let shellName = "zsh";
+invoke<string>("shell_name").then(
+  (n) => {
+    shellName = n;
+    paintTitles();
+  },
+  () => {},
+);
+
 /**
- * Each pane's title bar: what its session is doing (the running command, or
- * its name) and where (its folder, or the host). Along the top edge of the
- * window it also drags the window, like a Mac title bar.
+ * Each pane's title bar, like a Mac terminal tab: what is running (the
+ * command, or the shell while idle; a host's name) and where (the folder, or
+ * the host). Local shells' sidebar entries follow their folder too. Along the
+ * top edge of the window the title bar also drags the window.
  */
 function paintTitles(): void {
+  for (const ws of workspaces.values()) {
+    const s = ws.main;
+    if (s.target.kind === "local" && s.commands.cwd) sidebar.setFolder(ws.key, s.commands.cwd);
+  }
   for (const p of allPanes()) {
     const s = p.ws?.main;
     if (!s) continue;
     const c = s.commands;
-    const name = s.running && c.phase === "running" && c.command ? c.command : s.name;
+    const local = s.target.kind === "local";
+    const idle = local ? shellName : s.name;
+    const name = s.running && c.phase === "running" && c.command ? c.command : idle;
     const where = s.target.kind === "host" ? hostLabel(s.target.host) : c.cwd ? tildify(c.cwd) : "";
     p.setTitle(name, where);
   }

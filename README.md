@@ -41,9 +41,9 @@ Output lands in `src-tauri/target/release/bundle/`.
 
 ## Using the host sidebar
 
-The sidebar on the left lists **Local shell** and your saved hosts.
+The sidebar on the left has two sections. **Workspaces** lists your local shells, each named after the folder it is in (`rackTTY`, with `~/claude/rackTTY` below); **+** there opens another one. **Remote Hosts** lists your saved hosts. A pane's title bar reads like a Mac terminal tab: the shell (`zsh`) or the running command, then the folder or host.
 
-- **Add a host** with **+** next to the Hosts heading: a display name, the host name or IP (an alias from `~/.ssh/config` works too), an optional user and the SSH port (default 22).
+- **Add a host** with **+** next to the Remote Hosts heading: a display name, the host name or IP (an alias from `~/.ssh/config` works too), an optional user and the SSH port (default 22).
 - **Edit or delete** with the pencil that appears when you hover a host. Delete asks for a second click.
 - **Connect** by clicking a host. The terminal switches to `ssh` to that host. Other sessions keep running in the background: click a host again to go back to its session (or to reconnect if it ended). Hover a host with an open session and click **×** to close it.
 - **Track commands on this host** (in the add/edit dialog, on by default) loads rackTTY's shell integration over SSH so the heartbeat works there too; see below. Turn it off for switches, firewalls and other devices whose login isn't a bash or zsh shell, or the connection will close straight away.

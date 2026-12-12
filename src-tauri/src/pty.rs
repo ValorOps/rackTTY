@@ -60,11 +60,17 @@ impl PtyState {
 }
 
 /// The user's shell: `$SHELL`, falling back to zsh (the macOS default).
-fn user_shell() -> String {
+pub fn user_shell() -> String {
     std::env::var("SHELL")
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "/bin/zsh".to_string())
+}
+
+/// The shell's program name ("zsh"), for pane titles.
+pub fn shell_name(shell: &str) -> String {
+    let name = shell.rsplit('/').next().unwrap_or(shell);
+    if name.is_empty() { "shell".to_string() } else { name.to_string() }
 }
 
 /// What to run on the PTY.
@@ -381,6 +387,14 @@ mod tests {
             user: user.into(),
             integration: false,
         }
+    }
+
+    #[test]
+    fn shell_name_is_the_program() {
+        assert_eq!(shell_name("/bin/zsh"), "zsh");
+        assert_eq!(shell_name("/opt/homebrew/bin/fish"), "fish");
+        assert_eq!(shell_name("bash"), "bash");
+        assert_eq!(shell_name("/"), "shell");
     }
 
     #[test]
