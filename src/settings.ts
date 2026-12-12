@@ -41,6 +41,8 @@ export interface Settings {
   trackCommands: boolean;
   // Workspaces
   reopenLast: boolean;
+  /** Keep sessions running after quitting, in tmux on this Mac (RKTTY-11). */
+  keepSessions: boolean;
   newShellIn: "home" | "current";
   // Shortcuts
   /** Changed shortcuts: action id to combo ("" for none). See shortcuts.ts. */
@@ -72,6 +74,7 @@ export const DEFAULTS: Settings = {
   defaultUser: "",
   trackCommands: true,
   reopenLast: true,
+  keepSessions: true,
   newShellIn: "home",
   keys: {},
 };

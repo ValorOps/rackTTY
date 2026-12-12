@@ -23,9 +23,9 @@ use portable_pty::CommandBuilder;
 const ZSHENV: &str = include_str!("../shell-integration/zsh/.zshenv");
 const BASHRC: &str = include_str!("../shell-integration/bash/rc");
 
-/// Set `RACKTTY_SHELL_INTEGRATION=0` in the environment rackTTY is started
-/// from to get a plain shell.
-const OPT_OUT_VAR: &str = "RACKTTY_SHELL_INTEGRATION";
+/// Set `VORMUX_SHELL_INTEGRATION=0` in the environment Vormux is started
+/// from to get a plain shell. The name from before the rename still works.
+const OPT_OUT_VARS: [&str; 2] = ["VORMUX_SHELL_INTEGRATION", "RACKTTY_SHELL_INTEGRATION"];
 
 /// True when `shell` (a path like `/bin/zsh`) is zsh.
 pub fn is_zsh(shell: &str) -> bool {
@@ -33,7 +33,7 @@ pub fn is_zsh(shell: &str) -> bool {
 }
 
 pub fn opted_out() -> bool {
-    std::env::var(OPT_OUT_VAR).is_ok_and(|v| v == "0")
+    OPT_OUT_VARS.iter().any(|var| std::env::var(var).is_ok_and(|v| v == "0"))
 }
 
 /// Write the zsh shim under `base` (the app data folder) and return the folder
@@ -68,7 +68,9 @@ pub fn apply(cmd: &mut CommandBuilder, shell: &str, data_dir: Option<&Path>) -> 
         cmd.env("RACKTTY_ZSH_ZDOTDIR", orig);
     }
     cmd.env("ZDOTDIR", dir);
-    cmd.env(OPT_OUT_VAR, "1");
+    for var in OPT_OUT_VARS {
+        cmd.env(var, "1");
+    }
     true
 }
 

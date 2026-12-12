@@ -1,4 +1,6 @@
-# rackTTY
+# Vormux
+
+(Formerly rackTTY. The repository and the app's internal identifier, `com.valorops.racktty`, keep the old name so your hosts, settings and layouts carry over.)
 
 A host-first terminal for sysadmins and MSP techs. Built with Tauri 2 (Rust backend), a vanilla TypeScript + Vite frontend, xterm.js for rendering and portable-pty for the pseudo-terminal.
 
@@ -43,14 +45,16 @@ Output lands in `src-tauri/target/release/bundle/`.
 
 The sidebar on the left has two sections. **Workspaces** lists your local shells, each named after the folder it is in (`rackTTY`, with `~/claude/rackTTY` below); **+** there opens another one. Workspaces are saved: one stays listed with its folder after its shell ends, and clicking it starts a shell there again (right-click, **Remove from Sidebar** to drop it). **⌃⌘S** or the button beside the window buttons hides and shows the sidebar.
 
-**Reopening where you left off.** When you quit and reopen rackTTY, your panes come back: splits and their sizes, floating panes and their positions, open drawers, and workspaces running in the background. Shells start fresh (local ones in their saved folder) and hosts reconnect; running commands and scrollback don't carry over. The scratch shell and tool floats aren't brought back. **Remote Hosts** lists your saved hosts. A pane's title bar reads like a Mac terminal tab: the shell (`zsh`) or the running command, then the folder or host.
+**Reopening where you left off.** When you quit and reopen Vormux, your panes come back: splits and their sizes, floating panes and their positions, open drawers, and workspaces running in the background. The scratch shell and tool floats aren't brought back.
+
+**Sessions that survive quitting.** With tmux on this Mac (`brew install tmux`, version 3.2 or newer), workspaces and host sessions keep running after you quit Vormux and are picked up, with what they were doing, when you open it again. Vormux runs them in its own private tmux server with no status bar and no key bindings, so nothing looks or behaves like tmux, and nothing is installed on remote hosts. Without tmux, shells start fresh in their saved folder and hosts reconnect. Running programs can't outlive a restart of the Mac; after one, each pane shows its earlier scrollback above a "restored" line and a fresh shell below. To make that possible the last 2,000 lines of each kept pane are saved in a file only you can read, under `~/Library/Application Support/com.valorops.racktty/scrollback/`, and deleted when you close the pane. Turn it off, or end everything that's still running, in Settings under Workspaces. **Remote Hosts** lists your saved hosts. A pane's title bar reads like a Mac terminal tab: the shell (`zsh`) or the running command, then the folder or host.
 
 - **Add a host** with **+** next to the Remote Hosts heading: a display name, the host name or IP (an alias from `~/.ssh/config` works too), an optional user and the SSH port (default 22).
 - **Edit or delete** with the pencil that appears when you hover a host. Delete asks for a second click.
 - **Connect** by clicking a host. The terminal switches to `ssh` to that host. Other sessions keep running in the background: click a host again to go back to its session (or to reconnect if it ended). Hover a host with an open session and click **×** to close it.
-- **Track commands on this host** (in the add/edit dialog, on by default) loads rackTTY's shell integration over SSH so the heartbeat works there too; see below. Turn it off for switches, firewalls and other devices whose login isn't a bash or zsh shell, or the connection will close straight away.
+- **Track commands on this host** (in the add/edit dialog, on by default) loads Vormux's shell integration over SSH so the heartbeat works there too; see below. Turn it off for switches, firewalls and other devices whose login isn't a bash or zsh shell, or the connection will close straight away.
 - **Import** (the arrow next to **+**) reads `~/.ssh/config` (and the files it `Include`s) and lists its `Host` aliases, skipping wildcard entries and ones already in the sidebar. Tick the ones you want. An imported host connects by its alias, so ssh still applies the rest of its config; its status check goes to the alias's `HostName`.
-- **Status badge**: every 5 seconds, and again as soon as rackTTY comes to the front, it connects to each host's SSH port and reads the server's greeting (before any login). Green means sshd answered, amber means the port is open but it isn't answering as SSH, red means no answer (hover for the reason and the SSH version), grey means not checked yet. A ring around the badge means you have a session open to that host. If the host name is an alias that doesn't resolve by itself, set **Status check → Check address** in the host dialog.
+- **Status badge**: every 5 seconds, and again as soon as Vormux comes to the front, it connects to each host's SSH port and reads the server's greeting (before any login). Green means sshd answered, amber means the port is open but it isn't answering as SSH, red means no answer (hover for the reason and the SSH version), grey means not checked yet. A ring around the badge means you have a session open to that host. If the host name is an alias that doesn't resolve by itself, set **Status check → Check address** in the host dialog.
 
 Connecting runs the system `ssh` command, so everything in `~/.ssh/config` (aliases, `ProxyJump`, keys, the SSH agent, `known_hosts`) works the same as in Terminal.app. Password and host-key prompts appear in the terminal.
 
@@ -60,7 +64,7 @@ Hosts are saved to `hosts.json` in the app data folder. On macOS that is:
 ~/Library/Application Support/com.valorops.racktty/hosts.json
 ```
 
-The file is plain JSON; you can back it up or copy it to another Mac. rackTTY stores no passwords or keys.
+The file is plain JSON; you can back it up or copy it to another Mac. Vormux stores no passwords or keys.
 
 ## The heartbeat line
 
@@ -79,36 +83,36 @@ Hover the line for the reason (for example "no output for 42s"). Try `sleep 60` 
 
 ### On every host in the sidebar
 
-Each host with an open session shows the same heartbeat as a light around its box in the sidebar, so you can start a long job on one host, move to another, and still see it: a light runs around the box while output flows, and the box turns amber, red or violet like the line. When a background session gets stuck, asks for a password, or finishes a command that ran 10 seconds or more, its host floats to the top of the sidebar until you open it. If rackTTY isn't the app in front, macOS also shows a notification (allow it the first time macOS asks).
+Each host with an open session shows the same heartbeat as a light around its box in the sidebar, so you can start a long job on one host, move to another, and still see it: a light runs around the box while output flows, and the box turns amber, red or violet like the line. When a background session gets stuck, asks for a password, or finishes a command that ran 10 seconds or more, its host floats to the top of the sidebar until you open it. If Vormux isn't the app in front, macOS also shows a notification (allow it the first time macOS asks).
 
-Amber and red need to know when a command starts and ends. For the local shell rackTTY gets that from zsh: it starts zsh with `ZDOTDIR` pointing at a small shim (`src-tauri/shell-integration/zsh/.zshenv`) that loads your own startup files and adds OSC 133 prompt markers. Nothing in your home folder changes. Password prompts are detected from the terminal's echo setting, so they also work for `ssh` and `sudo`.
+Amber and red need to know when a command starts and ends. For the local shell Vormux gets that from zsh: it starts zsh with `ZDOTDIR` pointing at a small shim (`src-tauri/shell-integration/zsh/.zshenv`) that loads your own startup files and adds OSC 133 prompt markers. Nothing in your home folder changes. Password prompts are detected from the terminal's echo setting, so they also work for `ssh` and `sudo`.
 
-For SSH sessions to hosts with **Track commands on this host** on, rackTTY asks `ssh` to run a short bootstrap instead of the bare login shell. It writes the zsh shim, or a bash equivalent (`src-tauri/shell-integration/bash/rc`), to a temporary folder on the host, starts your login shell with it, and the shell deletes the folder as soon as it has read the file. Nothing is installed on the host and your dotfiles aren't touched. Other shells (fish, sh, csh) get a plain login. Inside SSH a password prompt is recognized from the text before the cursor ("Password:", "[sudo] password for ..."), and interactive programs started from the remote shell (a nested `ssh`, `psql`, `tail -f`, `docker exec -it`...) only react to output, so an idle one isn't shown as stuck. If you already use a bash DEBUG trap (bash-preexec, starship, atuin), the bash hooks stay off.
+For SSH sessions to hosts with **Track commands on this host** on, Vormux asks `ssh` to run a short bootstrap instead of the bare login shell. It writes the zsh shim, or a bash equivalent (`src-tauri/shell-integration/bash/rc`), to a temporary folder on the host, starts your login shell with it, and the shell deletes the folder as soon as it has read the file. Nothing is installed on the host and your dotfiles aren't touched. Other shells (fish, sh, csh) get a plain login. Inside SSH a password prompt is recognized from the text before the cursor ("Password:", "[sudo] password for ..."), and interactive programs started from the remote shell (a nested `ssh`, `psql`, `tail -f`, `docker exec -it`...) only react to output, so an idle one isn't shown as stuck. If you already use a bash DEBUG trap (bash-preexec, starship, atuin), the bash hooks stay off.
 
 In other shells, sessions without integration, and full-screen programs like `vim` or `htop`, the line only reacts to output and never turns amber or red. The pulse respects the macOS "Reduce motion" setting.
 
-To turn the shell integration off everywhere (local and SSH), start rackTTY with `RACKTTY_SHELL_INTEGRATION=0` in its environment, for example:
+To turn the shell integration off everywhere (local and SSH), start Vormux with `VORMUX_SHELL_INTEGRATION=0` in its environment, for example:
 
 ```bash
-RACKTTY_SHELL_INTEGRATION=0 npm run tauri dev
-RACKTTY_SHELL_INTEGRATION=0 /Applications/rackTTY.app/Contents/MacOS/racktty
+VORMUX_SHELL_INTEGRATION=0 npm run tauri dev
+VORMUX_SHELL_INTEGRATION=0 /Applications/Vormux.app/Contents/MacOS/vormux
 ```
 
 zsh then starts with your normal startup files only, and the line falls back to reacting to output.
 
 ## Look
 
-rackTTY aims for a quiet, native Mac look: a frosted sidebar (macOS vibrancy), a title bar over the terminal showing what's running and where, soft charcoal colors and Apple's system colors. The heartbeat line and the host glow are meant to be the only bright color on screen. The frosted sidebar needs the window to be transparent, which Tauri enables through `macOSPrivateApi`. That's fine for a direct download but not allowed in the Mac App Store.
+Vormux aims for a quiet, native Mac look: a frosted sidebar (macOS vibrancy), a title bar over the terminal showing what's running and where, soft charcoal colors and Apple's system colors. The heartbeat line and the host glow are meant to be the only bright color on screen. The frosted sidebar needs the window to be transparent, which Tauri enables through `macOSPrivateApi`. That's fine for a direct download but not allowed in the Mac App Store.
 
 ## Finder and Get Info
 
-Hover a pane's title bar for two more buttons. The folder button opens the shell's current folder in Finder. The **i** button opens Finder's Get Info window for that folder; the first time, macOS asks whether rackTTY may control Finder. On a remote host's pane there's no Finder button, and **i** shows the host's address, user, port, connection and status. Right-clicking a workspace in the sidebar offers **Show in Finder** and **Get Info** too.
+Hover a pane's title bar for two more buttons. The folder button opens the shell's current folder in Finder. The **i** button opens Finder's Get Info window for that folder; the first time, macOS asks whether Vormux may control Finder. On a remote host's pane there's no Finder button, and **i** shows the host's address, user, port, connection and status. Right-clicking a workspace in the sidebar offers **Show in Finder** and **Get Info** too.
 
 ## Settings
 
 The gear at the top right of the sidebar (or **⌘,**) opens Settings in its own window, so you can move it aside and watch themes and fonts change live in the main window (Esc or ⌘W closes it):
 
-- **Appearance:** 21 themes (rackTTY Charcoal, Dracula, Nord, Catppuccin Latte/Frappé/Macchiato/Mocha, Tokyo Night, Gruvbox Dark/Light, Solarized Dark/Light, One Dark, Rosé Pine/Moon/Dawn, and rackTTY's own Midnight Hairline, Ember Den, Indigo Grid, Void Emerald and Paper Mono), following macOS light and dark with a theme for each, importing iTerm2 (`.itermcolors`) and Ghostty theme files, accent color and sidebar frost.
+- **Appearance:** 21 themes (Vormux Charcoal, Dracula, Nord, Catppuccin Latte/Frappé/Macchiato/Mocha, Tokyo Night, Gruvbox Dark/Light, Solarized Dark/Light, One Dark, Rosé Pine/Moon/Dawn, and Vormux's own Midnight Hairline, Ember Den, Indigo Grid, Void Emerald and Paper Mono), following macOS light and dark with a theme for each, importing iTerm2 (`.itermcolors`) and Ghostty theme files, accent color and sidebar frost.
 - **Terminal:** font, size, line height, cursor, scrollback, copy on select, Option as Meta.
 - **Heartbeat:** when the line turns amber and red, the sidebar glow, and which events need you.
 - **Remote Hosts:** default user and command tracking for new hosts, import from `~/.ssh/config`.
@@ -145,9 +149,9 @@ Right-click any entry in the sidebar to open it in a **split right**, a **split 
 
 Drawers belong to the host you're on, keep running while closed, and have their own heartbeat line. By default a drawer is a shell on this Mac. In the host dialog, **Drawers** sets what each drawer runs for that host (for example `journalctl -f` on the host in the bottom drawer, `htop` on the right), and whether it opens when you connect. Typing `exit` in a drawer closes it.
 
-**Tools** (the grid icon in the sidebar footer) are named commands that open in a floating terminal over the current session, on this Mac or on the host you're looking at. Hiding a float leaves it running, so it's ready the next time you press its key. rackTTY starts with `top` (⌘⌥1) and `df -h` (⌘⌥2) as examples.
+**Tools** (the grid icon in the sidebar footer) are named commands that open in a floating terminal over the current session, on this Mac or on the host you're looking at. Hiding a float leaves it running, so it's ready the next time you press its key. Vormux starts with `top` (⌘⌥1) and `df -h` (⌘⌥2) as examples.
 
-**Awake** (the cup icon in the sidebar footer) keeps the Mac from idle-sleeping: off, on while rackTTY is open, or only while a command is running in any session. It uses macOS's `caffeinate` and lets go when rackTTY quits. Closing a laptop lid still sleeps it.
+**Awake** (the cup icon in the sidebar footer) keeps the Mac from idle-sleeping: off, on while Vormux is open, or only while a command is running in any session. It uses macOS's `caffeinate` and lets go when Vormux quits. Closing a laptop lid still sleeps it.
 
 ## Tests
 

@@ -1,23 +1,23 @@
-# rackTTY zsh integration (RKTTY-22).
+# Vormux zsh integration (RKTTY-22).
 #
-# rackTTY starts zsh with ZDOTDIR pointing at the folder holding this file, so
+# Vormux starts zsh with ZDOTDIR pointing at the folder holding this file, so
 # zsh reads this instead of your own .zshenv. It puts ZDOTDIR back the way it
 # was, sources your .zshenv, and for interactive shells adds two hooks. Your
 # other startup files (.zprofile, .zshrc, .zlogin) then load from your own
 # folder as usual. Nothing in your home folder is changed.
 #
 # The hooks print OSC 133 escape sequences (the "semantic prompt" markers
-# several terminals understand). rackTTY reads them to know when a command
+# several terminals understand). Vormux reads them to know when a command
 # starts and finishes; they are never drawn on screen.
 #   ESC ] 133 ; A BEL       a prompt is about to be shown
 #   ESC ] 133 ; C ; cmdline=… BEL
 #                           a command is starting (its output follows); the
-#                           command line tells rackTTY which program runs
+#                           command line tells Vormux which program runs
 #                           (RKTTY-32), e.g. so an idle nested ssh isn't
 #                           mistaken for a stuck command
 #   ESC ] 133 ; D ; n BEL   the command finished with exit status n
 #
-# Over SSH (RKTTY-32) rackTTY puts this file in a temporary folder on the
+# Over SSH (RKTTY-32) Vormux puts this file in a temporary folder on the
 # remote host for the length of the login only: RACKTTY_RM names that folder,
 # and it is deleted as soon as zsh has read this file.
 #

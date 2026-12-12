@@ -146,7 +146,7 @@ function revealFolder(dir: string): void {
 function folderInfo(dir: string): void {
   invoke("folder_info", { path: dir }).catch((err) =>
     alert(
-      `Couldn't show Get Info for ${tildify(dir)}: ${err}\n\nIf macOS asked whether rackTTY may control Finder, allow it in System Settings > Privacy & Security > Automation.`,
+      `Couldn't show Get Info for ${tildify(dir)}: ${err}\n\nIf macOS asked whether Vormux may control Finder, allow it in System Settings > Privacy & Security > Automation.`,
     ),
   );
 }
@@ -214,7 +214,7 @@ function getWorkspace(target: Target): Workspace {
     const cwd = target.kind === "local" ? sidebar.folderOf(key) : undefined;
     ws = {
       key,
-      main: new Session(target, parking, events, { cwd }),
+      main: new Session(target, parking, events, { cwd, persist: true }),
       drawers: {},
       open: { bottom: false, right: false },
       laidOut: false,
@@ -361,6 +361,8 @@ function close(key: string): void {
   const pane = ws.pane;
   pane?.detach();
   workspaces.delete(key);
+  // An ended session starts clean next time.
+  void invoke("scrollback_forget", { key }).catch(() => {});
   for (const s of [ws.main, ...Object.values(ws.drawers)]) {
     if (!s) continue;
     find.forget(s);
@@ -864,6 +866,21 @@ function restoreState(): boolean {
 
 window.addEventListener("beforeunload", saveState);
 
+// ---- scrollback that comes back after a restart ----
+
+/** Save each workspace's recent scrollback if it changed (see scrollback.rs). */
+function saveScrollback(): void {
+  if (!restored || !settings.reopenLast) return;
+  for (const ws of workspaces.values()) {
+    if (!ws.main.dirty) continue;
+    void invoke("scrollback_save", { key: ws.key, data: ws.main.snapshot() }).catch(() => {});
+  }
+}
+window.setInterval(saveScrollback, 15000);
+// Also when the window loses focus or closes, so the last lines make it.
+window.addEventListener("blur", saveScrollback);
+window.addEventListener("pagehide", saveScrollback);
+
 // ---- settings ----
 
 /** Apply the settings to the window and every open terminal. */
@@ -928,7 +945,7 @@ const sidebar = new Sidebar({
     for (const key of [...workspaces.keys()]) if (!key.startsWith("local") && !ids.has(key)) close(key);
   },
 });
-// Hosts that need you float up, and notify when rackTTY is in the background.
+// Hosts that need you float up, and notify when Vormux is in the background.
 const attention = new Attention(sidebar, (s) => s.visible);
 // Live up/down badges for the saved hosts.
 const status = new StatusPoller((id) => sidebar.badgeFor(id));

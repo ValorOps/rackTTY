@@ -1,6 +1,6 @@
-# rackTTY bash integration (RKTTY-32), for SSH sessions to bash hosts.
+# Vormux bash integration (RKTTY-32), for SSH sessions to bash hosts.
 #
-# rackTTY starts the remote bash as `bash --rcfile <this file> -i`, from a
+# Vormux starts the remote bash as `bash --rcfile <this file> -i`, from a
 # temporary folder that is deleted as soon as bash has read this file
 # (RACKTTY_RM). Nothing in your home folder is changed.
 #

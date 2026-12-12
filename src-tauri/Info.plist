@@ -4,6 +4,6 @@
 <dict>
   <!-- Get Info on a pane's folder asks Finder to open its info window. -->
   <key>NSAppleEventsUsageDescription</key>
-  <string>rackTTY asks Finder to show Get Info for the folder your terminal is in.</string>
+  <string>Vormux asks Finder to show Get Info for the folder your terminal is in.</string>
 </dict>
 </plist>

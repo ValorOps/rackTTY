@@ -665,4 +665,46 @@ module.exports["shortcuts can be remapped in settings"] = async (page) => {
   await page.waitForFunction(() => document.getElementById("scratch-btn").title.includes("(⌘J)"));
 };
 
+module.exports["kept sessions are picked up after a restart"] = async (page) => {
+  // "tmux is installed": sessions are kept by the backend across restarts.
+  await page.evaluate(() => localStorage.setItem("mock.tmux", "1"));
+  await page.reload();
+  await page.waitForSelector(".term:not([hidden]) .xterm");
+  await entry(page, "h1").click();
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .term:not([hidden]) .xterm-rows").innerText.includes("Welcome to 192.168.8.30"));
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem("mock.kept")).sort()), ["h1", "local"]);
+  // Quit and reopen: the host's session is picked up, not started again.
+  await page.waitForTimeout(600);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector(".pane-view.focused .term:not([hidden]) .xterm-rows")?.innerText.includes("kept-scrollback"));
+  assert.ok(!(await screen(page)).includes("Welcome to"));
+  // Settings says so, and can turn it off.
+  const s = await openSettings(page, "key");
+  await s.locator(".settings-tab", { hasText: "Workspaces" }).click();
+  await s.locator(".kept-state", { hasText: "tmux 3.5a" }).waitFor();
+  await s.locator(".settings-row", { hasText: "2 sessions running now" }).waitFor();
+  await closeSettings(s);
+  // End Session ends it for good.
+  await entry(page, "h1").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "End Session" }).click();
+  await page.waitForFunction(() => !JSON.parse(localStorage.getItem("mock.kept")).includes("h1"));
+};
+
+module.exports["scrollback comes back after a restart"] = async (page) => {
+  await enter(page, "echo remember-me");
+  await page.waitForFunction(() => document.querySelector(".term:not([hidden]) .xterm-rows").innerText.includes("remember-me"));
+  await page.waitForTimeout(500); // the layout is restored and saving is on
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.waitForFunction(() => window.__mock.scrollbackSaves >= 1);
+  await page.reload();
+  await page.waitForFunction(() => {
+    const t = document.querySelector(".term:not([hidden]) .xterm-rows")?.innerText ?? "";
+    return t.includes("remember-me") && t.includes("[restored]");
+  });
+  // Ending the session forgets it.
+  await entry(page, "local").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "End Session" }).click();
+  await page.waitForFunction(() => !("local" in JSON.parse(localStorage.getItem("mock.scrollback"))));
+};
+
 module.exports.helpers = { type, enter, entry, screen };

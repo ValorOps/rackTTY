@@ -17,7 +17,7 @@ const ALARMS: Partial<Record<Beat, string>> = {
 /**
  * "Needs you" (RKTTY-33). When a session gets stuck, asks for a password, or
  * finishes a long command, its host floats to the top of the sidebar until you
- * open it, and if rackTTY isn't the focused app, macOS shows a notification.
+ * open it, and if Vormux isn't the focused app, macOS shows a notification.
  * Nothing happens for the session you're looking at while the window is focused.
  */
 export class Attention {

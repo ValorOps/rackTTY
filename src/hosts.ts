@@ -9,7 +9,7 @@ export interface Host {
   /** Empty means "let ssh decide" (ssh config or the local user name). */
   user: string;
   /**
-   * Load rackTTY's shell integration on login (RKTTY-32), so the heartbeat
+   * Load Vormux's shell integration on login (RKTTY-32), so the heartbeat
    * can tell a running command from an idle prompt. Turn off for switches,
    * firewalls and other devices whose login isn't a Unix shell.
    */

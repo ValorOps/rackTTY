@@ -3,7 +3,7 @@
 //!
 //! Uses macOS's own `caffeinate`, which holds a power assertion for as long as
 //! it runs: `-i` prevents idle sleep (the display can still turn off), and
-//! `-w <pid>` ends it when rackTTY exits, even if rackTTY crashes. Closing the
+//! `-w <pid>` ends it when Vormux exits, even if Vormux crashes. Closing the
 //! lid still sleeps a laptop; that is macOS policy, not something an app
 //! should override.
 

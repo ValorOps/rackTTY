@@ -252,7 +252,7 @@ export class SettingsPanel {
     );
     const n = group(b, "Needs you");
     n.append(
-      row("A command may be stuck", "Its entry floats up; a notification if rackTTY is in the background", toggle(settings.notifyStuck, (v) => setSetting("notifyStuck", v))),
+      row("A command may be stuck", "Its entry floats up; a notification if Vormux is in the background", toggle(settings.notifyStuck, (v) => setSetting("notifyStuck", v))),
       row("A password is asked for", "", toggle(settings.notifyPassword, (v) => setSetting("notifyPassword", v))),
       row("A long command finishes", "", toggle(settings.notifyFinished, (v) => setSetting("notifyFinished", v))),
       row("Long means at least", "", number(settings.longCommandSeconds, 1, 3600, 1, (v) => setSetting("longCommandSeconds", v), "s")),
@@ -278,7 +278,7 @@ export class SettingsPanel {
   private workspaces(b: HTMLElement): void {
     const g = group(b, "Workspaces");
     g.append(
-      row("Reopen where you left off", "Panes, floats, drawers and folders come back when rackTTY starts", toggle(settings.reopenLast, (v) => setSetting("reopenLast", v))),
+      row("Reopen where you left off", "Panes, floats, drawers and folders come back when Vormux starts", toggle(settings.reopenLast, (v) => setSetting("reopenLast", v))),
       row(
         "New shells start in",
         "For + and ⌘D",
@@ -291,6 +291,38 @@ export class SettingsPanel {
           (v) => setSetting("newShellIn", v as Settings["newShellIn"]),
         ),
       ),
+    );
+      const k = group(b, "After quitting");
+    const state = document.createElement("small");
+    state.className = "kept-state";
+    state.textContent = "Checking for tmux…";
+    const keep = row(
+      "Keep sessions running",
+      "",
+      toggle(settings.keepSessions, (v) => setSetting("keepSessions", v)),
+    );
+    keep.querySelector(".settings-label")!.append(state);
+    const end = button("End Kept Sessions", () => {
+      void invoke("kept_sessions_end_all")
+        .catch(() => {})
+        .then(() => this.render());
+    });
+    const endRow = row("Sessions running now", "Ends them all, including ones open in the main window", end);
+    endRow.hidden = true;
+    k.append(keep, endRow);
+    invoke<{ available: boolean; version: string; sessions: number }>("kept_sessions_status").then(
+      (t) => {
+        if (!t.available) {
+          state.textContent = t.version
+            ? `Needs tmux 3.2 or newer (found ${t.version}). Update it with: brew upgrade tmux`
+            : "Needs tmux on this Mac. Install it with: brew install tmux. Until then shells restart when Vormux reopens.";
+          return;
+        }
+        state.textContent = `Shells and SSH connections carry on in tmux ${t.version} on this Mac and are picked up when Vormux reopens. Nothing is installed on your hosts. Applies to sessions started from now on.`;
+        endRow.hidden = t.sessions === 0;
+        endRow.querySelector(".settings-label")!.firstChild!.textContent = t.sessions === 1 ? "1 session running now" : `${t.sessions} sessions running now`;
+      },
+      () => (state.textContent = "Couldn't check for tmux."),
     );
   }
 
@@ -408,7 +440,7 @@ export class SettingsPanel {
   }
 
   private about(b: HTMLElement): void {
-    const g = group(b, "rackTTY");
+    const g = group(b, "Vormux");
     const version = document.createElement("span");
     version.className = "settings-value";
     version.textContent = "…";

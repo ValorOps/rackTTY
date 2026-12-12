@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
  * Keep Awake (RKTTY-42), from the button at the foot of the sidebar. Clicking
  * cycles through:
  * - off: the Mac sleeps as usual
- * - on: no idle sleep while rackTTY is open
+ * - on: no idle sleep while Vormux is open
  * - while running: no idle sleep while any session is running a command, so
  *   a long firmware push or rsync isn't cut off, and the Mac can sleep after
  * The backend holds a power assertion (caffeinate) and drops it on quit.
@@ -16,8 +16,8 @@ const STORE = "racktty.keepAwake";
 /** Short label beside the cup icon; off shows the icon alone. */
 const LABEL: Record<AwakeMode, string> = { off: "", on: "Awake", running: "While running" };
 const TIP: Record<AwakeMode, string> = {
-  off: "Keep this Mac awake: off. Click to keep it awake while rackTTY is open.",
-  on: "Keeping this Mac awake while rackTTY is open. Click for: only while commands run.",
+  off: "Keep this Mac awake: off. Click to keep it awake while Vormux is open.",
+  on: "Keeping this Mac awake while Vormux is open. Click for: only while commands run.",
   running: "Keeping this Mac awake while any command runs. Click to turn off.",
 };
 
