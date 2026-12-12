@@ -31,6 +31,18 @@ python3 site/tools/encode.py     # WebP versions into site/public/assets/shots
 node site/tools/og.cjs           # link-preview card, site/public/assets/og.png
 ```
 
+### The README's moving pictures
+
+The repo README opens with `docs/readme/banner.svg`, an SVG animated with CSS (GitHub runs no scripts in a README but does play CSS animation inside an SVG image), and shows `docs/readme/demo.webp`, the real app recorded at 4x. Each has a still (`banner-still.svg`, `demo-still.webp`) that the README serves to people who ask their system for reduced motion.
+
+```bash
+pip install fonttools brotli pillow
+python3 site/tools/readme-banner.py   # banner.svg and banner-still.svg (text drawn as Geist paths)
+node site/tools/shots.cjs demo        # frames into /tmp/vormux-shots/demo (about 45 seconds)
+```
+
+Then turn the frames into `demo.webp` with Pillow at 1200 px wide, 100 ms a frame, 2.5 s on the last (quality 60, `minimize_size`), and save frame 85 as `demo-still.webp`.
+
 When you change a CSS or JS file, bump its `?v=` in `index.html` so browsers pick up the new one.
 
 ## Design notes
