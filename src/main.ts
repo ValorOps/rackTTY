@@ -12,6 +12,10 @@ import { ImportDialog } from "./importer";
 import { hostLabel } from "./hosts";
 import { PaneEvents, PaneView, SIDES, SavedTile, Side, SplitDir, Tiles, Workspace, makeFloating, parking, unfloat } from "./panes";
 import { MenuItem, showMenu } from "./menu";
+import { applyAppearance, onSettingsChange, settings } from "./settings";
+import { SettingsDialog } from "./settings-ui";
+import { limits } from "./beat";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 const tilesEl = document.getElementById("tiles")!;
 const floatingLayer = document.getElementById("floating-panes")!;
@@ -326,6 +330,11 @@ function newLocal(where: Where = "here"): void {
   const id = `local-${n}`;
   const name = `Local shell ${n}`;
   sidebar.addLocal(id, name);
+  // Settings > Workspaces: start in the current folder instead of home.
+  const from = current?.main;
+  if (settings.newShellIn === "current" && from?.target.kind === "local" && from.commands.cwd) {
+    sidebar.setFolder(id, from.commands.cwd);
+  }
   open({ kind: "local", id, name }, where);
 }
 
@@ -535,7 +544,9 @@ window.addEventListener(
     }
     if (!e.metaKey || e.ctrlKey) return;
     let handled = true;
-    if (e.code === "KeyF" && !e.altKey && !e.shiftKey) {
+    if (e.code === "Comma" && !e.altKey && !e.shiftKey) {
+      settingsDialog.open();
+    } else if (e.code === "KeyF" && !e.altKey && !e.shiftKey) {
       const s = focused?.visible ? focused : current?.main;
       if (s) find.open(s);
     } else if (e.code === "KeyB" && !e.altKey && !e.shiftKey) {
@@ -695,6 +706,19 @@ function restoreState(): boolean {
 
 window.addEventListener("beforeunload", saveState);
 
+// ---- settings ----
+
+/** Apply the settings to the window and every open terminal. */
+function applySettings(): void {
+  const theme = applyAppearance();
+  limits.quietMs = settings.quietSeconds * 1000;
+  limits.stuckMs = Math.max(settings.stuckSeconds, settings.quietSeconds + 1) * 1000;
+  for (const s of allSessions()) s.applySettings();
+  // The window buttons and the sidebar's frosted glass follow the theme.
+  if ("__TAURI_INTERNALS__" in window) void getCurrentWindow().setTheme(theme.dark ? "dark" : "light").catch(() => {});
+}
+onSettingsChange(applySettings);
+
 // Vibrancy (the frosted sidebar) only exists in the Mac app.
 if ("__TAURI_INTERNALS__" in window && /Mac/.test(navigator.userAgent)) {
   document.documentElement.classList.add("vibrant");
@@ -762,6 +786,9 @@ new ToolsDialog(
   toggleTool,
 );
 const hostsLoaded = sidebar.load();
+const settingsDialog = new SettingsDialog({ importHosts: () => document.getElementById("import-hosts")!.click() });
+document.getElementById("settings-btn")!.addEventListener("click", () => settingsDialog.open());
+applySettings();
 
 // A page reload (in dev) leaves the previous page's shells running in the
 // backend with no terminal attached. Clear them before starting fresh.
@@ -773,7 +800,7 @@ invoke("pty_kill_all")
   .then(() => {
     let ok = false;
     try {
-      ok = restoreState();
+      ok = settings.reopenLast && restoreState();
     } catch (err) {
       console.error("Could not restore the last layout:", err);
     }

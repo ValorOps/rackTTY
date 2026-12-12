@@ -3,6 +3,7 @@ import { Beat } from "./beat";
 import { BeatReading } from "./heartbeat";
 import { Session } from "./session";
 import { Sidebar } from "./sidebar";
+import { settings } from "./settings";
 
 /** A command that ran at least this long gets a notice when it finishes. */
 export const LONG_COMMAND_MS = 10_000;
@@ -33,11 +34,12 @@ export class Attention {
     const prev = this.last.get(s.key);
     this.last.set(s.key, r.state);
     const alarm = ALARMS[r.state];
-    if (alarm && prev !== r.state) this.flag(s, alarm);
+    const wanted = r.state === "stuck" ? settings.notifyStuck : settings.notifyPassword;
+    if (alarm && wanted && prev !== r.state) this.flag(s, alarm);
   }
 
   onCommandFinished(s: Session, exit: number | null, ms: number): void {
-    if (ms < LONG_COMMAND_MS) return;
+    if (!settings.notifyFinished || ms < settings.longCommandSeconds * 1000) return;
     const took = formatDuration(ms);
     const cmd = s.commands.command ? `"${clip(s.commands.command)}"` : "Command";
     this.flag(s, exit ? `${cmd} failed (exit ${exit}) after ${took}.` : `${cmd} finished after ${took}.`);

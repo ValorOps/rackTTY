@@ -100,6 +100,19 @@ zsh then starts with your normal startup files only, and the line falls back to 
 
 rackTTY aims for a quiet, native Mac look: a frosted sidebar (macOS vibrancy), a title bar over the terminal showing what's running and where, soft charcoal colors and Apple's system colors. The heartbeat line and the host glow are meant to be the only bright color on screen. The frosted sidebar needs the window to be transparent, which Tauri enables through `macOSPrivateApi`. That's fine for a direct download but not allowed in the Mac App Store.
 
+## Settings
+
+The gear at the top right of the sidebar (or **⌘,**) opens Settings:
+
+- **Appearance:** 16 themes (rackTTY Charcoal, Dracula, Nord, Catppuccin Latte/Frappé/Macchiato/Mocha, Tokyo Night, Gruvbox Dark/Light, Solarized Dark/Light, One Dark, Rosé Pine/Moon/Dawn), following macOS light and dark with a theme for each, importing iTerm2 (`.itermcolors`) and Ghostty theme files, accent color and sidebar frost.
+- **Terminal:** font, size, line height, cursor, scrollback, copy on select, Option as Meta.
+- **Heartbeat:** when the line turns amber and red, the sidebar glow, and which events need you.
+- **Remote Hosts:** default user and command tracking for new hosts, import from `~/.ssh/config`.
+- **Workspaces:** reopen where you left off, and whether new shells start at home or in the current folder.
+- **Shortcuts** and **About** (version, Report an Issue).
+
+Theme palettes are MIT licensed; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ## Panes
 
 Right-click any entry in the sidebar to open it in a **split right**, a **split down** or a **floating pane**. Each pane shows a whole session: its own title bar (what's running and where), its own heartbeat line along the bottom of that bar, and its own ⌘B/⌘\\ drawers. Clicking a sidebar entry opens it in the pane you last clicked or typed in, or jumps to it if it's already on screen.

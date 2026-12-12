@@ -141,6 +141,22 @@ fn shell_name() -> String {
     pty::shell_name(&pty::user_shell())
 }
 
+/// Settings > About > Report an Issue: open the issue page in the browser.
+/// The URL is fixed here, so the frontend can't open anything else.
+#[tauri::command]
+fn open_issue_page() -> Result<(), String> {
+    const URL: &str = "https://github.com/ValorOps/rackTTY/issues/new";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(not(target_os = "macos"))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener)
+        .arg(URL)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 // Shared entry point. `main.rs` calls `run()` on desktop; keeping the app in
 // a library crate is the Tauri 2 convention so mobile targets can reuse it.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -163,7 +179,8 @@ pub fn run() {
             host_probe,
             ssh_config_hosts,
             keep_awake,
-            shell_name
+            shell_name,
+            open_issue_page
         ])
         // `generate_context!` reads tauri.conf.json at compile time.
         .build(tauri::generate_context!())

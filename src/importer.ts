@@ -1,3 +1,4 @@
+import { settings } from "./settings";
 import { Host, SshConfigHost, sshConfigHosts } from "./hosts";
 
 /**
@@ -95,7 +96,7 @@ export function toHost(c: SshConfigHost): Host {
     host: c.alias,
     port: c.port,
     user: "",
-    shellIntegration: true,
+    shellIntegration: settings.trackCommands,
     checkHost: c.hostName && c.hostName !== c.alias ? c.hostName : "",
     layout: null,
   };

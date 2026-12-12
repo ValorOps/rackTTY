@@ -1,5 +1,6 @@
 import { DrawerSpec, Host, Layout, hostLabel, loadHosts, saveHosts } from "./hosts";
 import { Beat } from "./beat";
+import { settings } from "./settings";
 
 /** What the terminal is connected to: the local shell or a saved host. */
 export type Target =
@@ -360,9 +361,9 @@ export class Sidebar {
     this.formTitle.textContent = host ? "Edit host" : "Add host";
     this.field("name").value = host?.name ?? "";
     this.field("host").value = host?.host ?? "";
-    this.field("user").value = host?.user ?? "";
+    this.field("user").value = host?.user ?? settings.defaultUser;
     this.field("port").value = String(host?.port ?? 22);
-    this.field("shellIntegration").checked = host?.shellIntegration ?? true;
+    this.field("shellIntegration").checked = host?.shellIntegration ?? settings.trackCommands;
     this.field("checkHost").value = host?.checkHost ?? "";
     (document.getElementById("check-section") as HTMLDetailsElement).open = !!host?.checkHost;
     for (const side of ["bottom", "right"] as const) {

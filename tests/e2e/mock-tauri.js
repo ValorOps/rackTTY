@@ -158,6 +158,13 @@
       { alias: "R630", hostName: "192.168.8.30", user: "root", port: 22 },
     ],
     shell_name: () => "zsh",
+    open_issue_page() {
+      log.openedIssues = (log.openedIssues ?? 0) + 1;
+    },
+    "plugin:app|version": () => "0.1.0",
+    "plugin:window|set_theme"({ value }) {
+      log.windowTheme = value;
+    },
     keep_awake({ on }) {
       log.awake = on;
     },

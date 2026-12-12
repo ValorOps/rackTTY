@@ -1,0 +1,189 @@
+// App settings (the gear in the sidebar, or ⌘,). Saved in localStorage like
+// tools and Keep Awake. Listeners hear about every change, so a setting takes
+// effect at once: themes and fonts restyle open terminals, the heartbeat
+// limits apply on the next tick, and so on.
+
+import type { ITheme } from "@xterm/xterm";
+import { Theme, themeById, uiVars } from "./themes";
+
+export type CursorStyle = "block" | "bar" | "underline";
+
+export interface Settings {
+  // Appearance
+  /** A theme id, or "system" to follow macOS light/dark. */
+  theme: string;
+  lightTheme: string;
+  darkTheme: string;
+  /** "theme" uses the theme's cursor color. */
+  accent: string;
+  /** How see-through the frosted sidebar is, 0 (solid) to 1 (clear). */
+  frost: number;
+  // Terminal
+  fontFamily: string;
+  fontSize: number;
+  lineHeight: number;
+  cursorStyle: CursorStyle;
+  cursorBlink: boolean;
+  scrollback: number;
+  copyOnSelect: boolean;
+  optionAsMeta: boolean;
+  // Heartbeat
+  quietSeconds: number;
+  stuckSeconds: number;
+  glow: boolean;
+  notifyStuck: boolean;
+  notifyPassword: boolean;
+  notifyFinished: boolean;
+  longCommandSeconds: number;
+  // Remote hosts
+  defaultUser: string;
+  trackCommands: boolean;
+  // Workspaces
+  reopenLast: boolean;
+  newShellIn: "home" | "current";
+}
+
+export const DEFAULTS: Settings = {
+  theme: "charcoal",
+  lightTheme: "catppuccin-latte",
+  darkTheme: "charcoal",
+  accent: "blue",
+  frost: 0.65,
+  fontFamily: "SF Mono",
+  fontSize: 13,
+  lineHeight: 1.15,
+  cursorStyle: "block",
+  cursorBlink: true,
+  scrollback: 10000,
+  copyOnSelect: false,
+  optionAsMeta: false,
+  quietSeconds: 5,
+  stuckSeconds: 30,
+  glow: true,
+  notifyStuck: true,
+  notifyPassword: true,
+  notifyFinished: true,
+  longCommandSeconds: 10,
+  defaultUser: "",
+  trackCommands: true,
+  reopenLast: true,
+  newShellIn: "home",
+};
+
+/** macOS accent colors (dark, light). */
+export const ACCENTS: Record<string, { name: string; dark: string; light: string }> = {
+  blue: { name: "Blue", dark: "#0a84ff", light: "#007aff" },
+  purple: { name: "Purple", dark: "#bf5af2", light: "#af52de" },
+  pink: { name: "Pink", dark: "#ff375f", light: "#ff2d55" },
+  red: { name: "Red", dark: "#ff453a", light: "#ff3b30" },
+  orange: { name: "Orange", dark: "#ff9f0a", light: "#ff9500" },
+  yellow: { name: "Yellow", dark: "#ffd60a", light: "#ffcc00" },
+  green: { name: "Green", dark: "#30d158", light: "#34c759" },
+  graphite: { name: "Graphite", dark: "#98989d", light: "#8e8e93" },
+  theme: { name: "Theme's cursor color", dark: "", light: "" },
+};
+
+/** Terminal fonts offered (the first one installed is used). */
+export const FONTS = ["SF Mono", "Menlo", "Monaco", "JetBrains Mono", "Fira Code", "Cascadia Code", "Hack", "IBM Plex Mono", "Source Code Pro"];
+
+const KEY = "racktty.settings";
+
+function load(): Settings {
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>;
+    const out = { ...DEFAULTS };
+    for (const k of Object.keys(DEFAULTS) as (keyof Settings)[]) {
+      // Keep only values of the right type, so an old or damaged entry can't break anything.
+      if (saved[k] !== undefined && typeof saved[k] === typeof DEFAULTS[k]) (out as Record<string, unknown>)[k] = saved[k];
+    }
+    return out;
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export const settings: Settings = load();
+
+type Listener = (changed: keyof Settings | null) => void;
+const listeners: Listener[] = [];
+
+export function onSettingsChange(fn: Listener): void {
+  listeners.push(fn);
+}
+
+export function setSetting<K extends keyof Settings>(key: K, value: Settings[K]): void {
+  if (settings[key] === value) return;
+  settings[key] = value;
+  localStorage.setItem(KEY, JSON.stringify(settings));
+  for (const fn of listeners) fn(key);
+}
+
+/** Tell listeners to re-apply everything (macOS switched light/dark, a theme was imported). */
+export function settingsRefresh(): void {
+  for (const fn of listeners) fn(null);
+}
+
+// ---- theme ----
+
+const systemDark = window.matchMedia?.("(prefers-color-scheme: dark)");
+
+/** The theme in effect now (following macOS if set to). */
+export function activeTheme(): Theme {
+  if (settings.theme === "system") return themeById(systemDark?.matches === false ? settings.lightTheme : settings.darkTheme);
+  return themeById(settings.theme);
+}
+
+systemDark?.addEventListener("change", () => {
+  if (settings.theme === "system") settingsRefresh();
+});
+
+export function accentColor(theme = activeTheme()): string {
+  const a = ACCENTS[settings.accent] ?? ACCENTS.blue;
+  if (settings.accent === "theme") return theme.term.cursor;
+  return theme.dark ? a.dark : a.light;
+}
+
+/** xterm's colors for the active theme. */
+export function xtermTheme(): ITheme {
+  const th = activeTheme();
+  const c = th.term;
+  const names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
+  const out: Record<string, string> = {
+    background: c.background,
+    foreground: c.foreground,
+    cursor: settings.accent === "theme" ? c.cursor : accentColor(th),
+    cursorAccent: c.background,
+    selectionBackground: c.selection,
+  };
+  names.forEach((n, i) => {
+    out[n] = c.ansi[i];
+    out[`bright${n[0].toUpperCase()}${n.slice(1)}`] = c.ansi[i + 8];
+  });
+  return out as ITheme;
+}
+
+/** Terminal options from the settings, for new and open terminals. */
+export function terminalOptions() {
+  return {
+    fontFamily: `"${settings.fontFamily}", "SF Mono", SFMono-Regular, Menlo, Monaco, monospace`,
+    fontSize: settings.fontSize,
+    lineHeight: settings.lineHeight,
+    cursorStyle: settings.cursorStyle,
+    cursorBlink: settings.cursorBlink,
+    scrollback: settings.scrollback,
+    macOptionIsMeta: settings.optionAsMeta,
+    theme: xtermTheme(),
+  };
+}
+
+/** Set the window's colors (CSS variables) for the active theme and accent. */
+export function applyAppearance(): Theme {
+  const th = activeTheme();
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(uiVars(th))) root.style.setProperty(`--${k}`, v);
+  root.style.setProperty("--accent", accentColor(th));
+  root.style.setProperty("--sidebar-alpha", String(Math.round((1 - settings.frost) * 100) / 100));
+  root.classList.toggle("light", !th.dark);
+  document.body.classList.toggle("no-glow", !settings.glow);
+  return th;
+}

@@ -7,15 +7,20 @@
   --titlebar: #212123;
   --panel: #252527;
   --panel-raised: #2c2c2e;
-  --panel-hover: rgb(255 255 255 / 0.06);
-  --panel-active: rgb(255 255 255 / 0.1);
-  --border: rgb(255 255 255 / 0.08);
+  --panel-hover: rgb(var(--fg-rgb) / 0.06);
+  --panel-active: rgb(var(--fg-rgb) / 0.1);
+  --border: rgb(var(--fg-rgb) / 0.08);
   --text: #e5e5e7;
   --muted: #98989d;
   --accent: #0a84ff;
   --up: #30d158;
   --down: #ff453a;
   --unknown: #636366;
+  /* White on dark themes, black on light ones: hovers, borders, idle rings. */
+  --fg-rgb: 255 255 255;
+  /* The frosted sidebar's tint and opacity (Settings > Appearance). */
+  --sidebar-rgb: 30 30 32;
+  --sidebar-alpha: 0.35;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
   font-size: 13px;
@@ -36,7 +41,7 @@ html.vibrant body {
   background: transparent;
 }
 html.vibrant #sidebar {
-  background: rgb(30 30 32 / 0.35);
+  background: rgb(var(--sidebar-rgb) / var(--sidebar-alpha));
 }
 
 /* Room for the window buttons at the top of the sidebar; drags the window. */
@@ -423,13 +428,13 @@ body.resizing * {
 .pane-view.floating {
   position: absolute;
   pointer-events: auto;
-  border: 1px solid rgb(255 255 255 / 0.12);
+  border: 1px solid rgb(var(--fg-rgb) / 0.12);
   border-radius: 10px;
   overflow: hidden;
   box-shadow: 0 18px 50px rgb(0 0 0 / 0.55);
 }
 .pane-view.floating.focused {
-  box-shadow: 0 22px 60px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.06);
+  box-shadow: 0 22px 60px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(var(--fg-rgb) / 0.06);
 }
 .resize-grip {
   position: absolute;
@@ -450,7 +455,7 @@ body.resizing * {
   z-index: 50;
   min-width: 200px;
   padding: 5px;
-  border: 1px solid rgb(255 255 255 / 0.12);
+  border: 1px solid rgb(var(--fg-rgb) / 0.12);
   border-radius: 8px;
   background: rgb(40 40 42 / 0.96);
   -webkit-backdrop-filter: blur(20px);
@@ -482,12 +487,12 @@ body.resizing * {
 .menu-sep {
   height: 1px;
   margin: 5px 8px;
-  background: rgb(255 255 255 / 0.1);
+  background: rgb(var(--fg-rgb) / 0.1);
 }
 
 /* A sidebar entry on screen in another pane. */
 .host.shown:not(.active) {
-  background: rgb(255 255 255 / 0.04);
+  background: rgb(var(--fg-rgb) / 0.04);
 }
 
 /* Small icon buttons: in the Hosts header (import, add) and the footer
@@ -564,7 +569,7 @@ body.resizing * {
   height: min(560px, 80%);
   display: flex;
   flex-direction: column;
-  border: 1px solid rgb(255 255 255 / 0.12);
+  border: 1px solid rgb(var(--fg-rgb) / 0.12);
   border-radius: 12px;
   background: var(--bg);
   box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
@@ -620,7 +625,7 @@ body.resizing * {
   align-items: center;
   gap: 4px;
   padding: 5px 6px;
-  border: 1px solid rgb(255 255 255 / 0.12);
+  border: 1px solid rgb(var(--fg-rgb) / 0.12);
   border-radius: 9px;
   background: var(--panel-raised);
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.5);
@@ -668,7 +673,7 @@ dialog {
   max-height: 88vh;
   overflow-y: auto;
   padding: 20px;
-  border: 1px solid rgb(255 255 255 / 0.12);
+  border: 1px solid rgb(var(--fg-rgb) / 0.12);
   border-radius: 12px;
   background: var(--panel-raised);
   color: var(--text);
@@ -691,7 +696,7 @@ dialog label {
 }
 dialog input {
   padding: 6px 8px;
-  border: 1px solid rgb(255 255 255 / 0.1);
+  border: 1px solid rgb(var(--fg-rgb) / 0.1);
   border-radius: 6px;
   background: rgb(0 0 0 / 0.25);
   color: var(--text);
@@ -743,7 +748,7 @@ dialog button {
   padding: 5px 14px;
   border: 0;
   border-radius: 6px;
-  background: rgb(255 255 255 / 0.12);
+  background: rgb(var(--fg-rgb) / 0.12);
   color: var(--text);
   font: inherit;
   cursor: pointer;
@@ -856,7 +861,7 @@ dialog select {
  * The element is 4px tall (easier to hover for the tooltip); the visible
  * line is its 2px ::before. Colors per state, see src/beat.ts. */
 :root {
-  --beat-idle: rgb(255 255 255 / 0.07);
+  --beat-idle: rgb(var(--fg-rgb) / 0.07);
   --beat-active: #30d158;
   --beat-quiet: #ff9f0a;
   --beat-stuck: #ff453a;
@@ -1045,4 +1050,294 @@ body.sidebar-collapsed #workspace {
 /* The top-left pane's title clears the window buttons and the toggle. */
 body.sidebar-collapsed .pane-view.top-left:not(.floating) .pane-head {
   padding-left: 112px;
+}
+
+/* ---- settings (gear, ⌘,) ---- */
+
+.window-drag {
+  position: relative;
+}
+#settings-btn {
+  position: absolute;
+  top: calc((var(--titlebar-height) - 24px) / 2);
+  right: 8px;
+}
+body.no-glow .host::after {
+  display: none;
+}
+body.no-glow .host {
+  box-shadow: none !important;
+}
+
+#settings-dialog {
+  width: min(760px, calc(100vw - 80px));
+  height: min(540px, calc(100vh - 80px));
+  padding: 0;
+  border: 1px solid rgb(var(--fg-rgb) / 0.12);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
+  overflow: hidden;
+}
+#settings-dialog[open] {
+  display: flex;
+}
+#settings-dialog::backdrop {
+  background: rgb(0 0 0 / 0.3);
+}
+.settings-nav {
+  flex: none;
+  width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 8px 10px;
+  background: var(--titlebar);
+  border-right: 1px solid var(--border);
+}
+.settings-nav .spacer {
+  flex: 1;
+}
+.settings-title {
+  padding: 2px 10px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.settings-tab,
+.settings-close {
+  text-align: left;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: default;
+}
+.settings-tab:hover {
+  background: var(--panel-hover);
+}
+.settings-tab.active {
+  background: var(--accent);
+  color: #fff;
+}
+.settings-close {
+  text-align: center;
+  background: rgb(var(--fg-rgb) / 0.08);
+}
+.settings-close:hover {
+  background: rgb(var(--fg-rgb) / 0.14);
+}
+.settings-body {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 6px 22px 22px;
+}
+.settings-group-title {
+  margin: 16px 2px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.settings-group {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgb(var(--fg-rgb) / 0.03);
+}
+#settings-dialog .settings-row {
+  flex-direction: row;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 40px;
+  padding: 6px 12px;
+  box-sizing: border-box;
+}
+.settings-group > .settings-row + .settings-row,
+.settings-group > .theme-grid + .settings-row {
+  border-top: 1px solid var(--border);
+}
+.settings-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-label small {
+  color: var(--muted);
+  font-size: 11px;
+}
+#settings-dialog .settings-row select,
+#settings-dialog .settings-row input[type="text"],
+#settings-dialog .settings-number input,
+.settings-button {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-raised);
+  border: 1px solid rgb(var(--fg-rgb) / 0.12);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.settings-row select {
+  min-width: 170px;
+}
+.settings-row input[type="text"] {
+  width: 160px;
+}
+.settings-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.settings-number input {
+  width: 72px;
+  text-align: right;
+}
+.settings-button:hover {
+  background: rgb(var(--fg-rgb) / 0.12);
+}
+.settings-row input[type="range"] {
+  width: 170px;
+  accent-color: var(--accent);
+}
+.settings-value {
+  color: var(--muted);
+}
+.settings-note {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.settings-row kbd {
+  font: 12px "SF Mono", Menlo, monospace;
+  color: var(--text);
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgb(var(--fg-rgb) / 0.08);
+}
+/* A Mac-style switch. */
+input.switch,
+dialog input.switch {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  flex: none;
+  position: relative;
+  width: 32px;
+  height: 19px;
+  margin: 0;
+  border-radius: 10px;
+  background: rgb(var(--fg-rgb) / 0.18);
+  transition: background 150ms ease;
+  cursor: default;
+}
+input.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  transition: transform 150ms ease;
+}
+input.switch:checked {
+  background: var(--accent);
+}
+input.switch:checked::after {
+  transform: translateX(13px);
+}
+@media (prefers-reduced-motion: reduce) {
+  input.switch,
+  input.switch::after {
+    transition: none;
+  }
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 10px;
+  padding: 12px;
+}
+.theme-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  cursor: default;
+}
+.theme-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 54px;
+  padding: 7px 8px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px rgb(var(--fg-rgb) / 0.14);
+}
+.theme-card:hover .theme-preview {
+  box-shadow: 0 0 0 1px rgb(var(--fg-rgb) / 0.35);
+}
+.theme-card.active .theme-preview {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.theme-sample {
+  font: 11px "SF Mono", Menlo, monospace;
+  text-align: left;
+}
+.theme-dots {
+  display: flex;
+  gap: 3px;
+}
+.theme-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.theme-name {
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.theme-remove {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 16px;
+  height: 16px;
+  line-height: 15px;
+  border-radius: 50%;
+  background: var(--panel-raised);
+  box-shadow: 0 0 0 1px rgb(var(--fg-rgb) / 0.2);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  display: none;
+}
+.theme-card:hover .theme-remove {
+  display: block;
 }
