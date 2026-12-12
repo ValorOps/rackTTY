@@ -1,7 +1,7 @@
 import { DrawerSpec, Host, Layout, hostLabel, loadHosts, saveHosts } from "./hosts";
 import { Beat } from "./beat";
 import { settings } from "./settings";
-import { noteFor, noteSummary, setNote } from "./notes";
+import { noteFor, noteSummary, setNote, tintNote } from "./notes";
 
 /** What the terminal is connected to: the local shell or a saved host. */
 export type Target =
@@ -237,6 +237,7 @@ export class Sidebar {
     if (!li || !el) return;
     const note = noteFor(id);
     el.hidden = !note;
+    tintNote(el, id);
     el.querySelector(".host-note-text")!.textContent = noteSummary(id);
     el.title = note;
     el.setAttribute("aria-label", note ? `Note: ${note}` : "Note");
@@ -367,6 +368,7 @@ export class Sidebar {
     const noteText = noteFor(id);
     if (noteText) {
       note.hidden = false;
+      tintNote(note, id);
       note.querySelector(".host-note-text")!.textContent = noteSummary(id);
       note.title = noteText;
       note.setAttribute("aria-label", `Note: ${noteText}`);

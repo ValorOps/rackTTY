@@ -126,7 +126,7 @@ Theme palettes are MIT licensed; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICE
 
 **⌘K** opens the command palette: type a few letters to jump to a host or workspace, switch theme, open a Settings page, or run any action (splits, drawers, tools, Keep Awake). Arrow keys and Return pick; Esc closes.
 
-Right-click a host or workspace and choose **Add Note…** to pin a sticky note to it ("UPS on circuit B"). Its first line shows under the entry in the sidebar and in the pane's title bar; click it to read or edit. Notes are kept on this Mac only and are searched by the palette.
+Right-click a host or workspace and choose **Add Note…** to pin a sticky note to it ("UPS on circuit B"). Its first line shows under the entry in the sidebar and in the pane's title bar; click it to read or edit. Each note has its own color: pick one of the eight swatches under the text, or any other color from the rainbow dot. Notes are kept on this Mac only and are searched by the palette.
 
 ## Panes
 
