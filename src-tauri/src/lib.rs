@@ -207,6 +207,36 @@ fn folder_info(path: String) -> Result<(), String> {
     }
 }
 
+/// The Settings window (gear or Cmd+,): its own window, so it can sit beside
+/// the main one while themes change live. Opens it, or brings it to the front.
+/// Async so the window is built off the main thread's command handler.
+#[tauri::command]
+async fn open_settings(app: AppHandle, section: Option<String>) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("settings") {
+        let _ = w.unminimize();
+        w.show().map_err(|e| e.to_string())?;
+        return w.set_focus().map_err(|e| e.to_string());
+    }
+    let page = match section_anchor(section.as_deref()) {
+        Some(s) => format!("settings.html#{s}"),
+        None => "settings.html".to_string(),
+    };
+    let builder = tauri::WebviewWindowBuilder::new(&app, "settings", tauri::WebviewUrl::App(page.into()))
+        .title("Settings")
+        .inner_size(780.0, 560.0)
+        .min_inner_size(620.0, 420.0);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    builder.build().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// A settings section name is a short lowercase word; anything else is dropped.
+fn section_anchor(section: Option<&str>) -> Option<&str> {
+    section.filter(|s| !s.is_empty() && s.len() <= 32 && s.bytes().all(|b| b.is_ascii_lowercase()))
+}
+
 /// Settings > About > Report an Issue: open the issue page in the browser.
 /// The URL is fixed here, so the frontend can't open anything else.
 #[tauri::command]
@@ -247,6 +277,7 @@ pub fn run() {
             keep_awake,
             shell_name,
             open_issue_page,
+            open_settings,
             reveal_folder,
             folder_info
         ])
@@ -257,11 +288,19 @@ pub fn run() {
         // the window is destroyed and again (a no-op by then) on app exit, so
         // closing the window or quitting with Cmd+Q both clean up.
         .run(|app, event| match event {
+            // Closing the main window closes Settings too, so the app quits.
             RunEvent::WindowEvent {
+                label,
                 event: WindowEvent::Destroyed,
                 ..
+            } if label == "main" => {
+                if let Some(w) = app.get_webview_window("settings") {
+                    let _ = w.close();
+                }
+                pty::shutdown(&app.state::<PtyState>());
+                let _ = app.state::<KeepAwake>().set(false);
             }
-            | RunEvent::Exit => {
+            RunEvent::Exit => {
                 pty::shutdown(&app.state::<PtyState>());
                 // Release Keep Awake; caffeinate's -w would too, a moment later.
                 let _ = app.state::<KeepAwake>().set(false);
@@ -272,7 +311,15 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::checked_folder;
+    use super::{checked_folder, section_anchor};
+
+    #[test]
+    fn settings_sections_are_plain_words() {
+        assert_eq!(section_anchor(Some("hosts")), Some("hosts"));
+        assert_eq!(section_anchor(Some("")), None);
+        assert_eq!(section_anchor(Some("../x")), None);
+        assert_eq!(section_anchor(None), None);
+    }
 
     #[test]
     fn folders_must_be_absolute_and_exist() {
