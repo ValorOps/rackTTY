@@ -32,14 +32,20 @@ module.exports = {
     assert.deepEqual(order, ["h1"]);
   },
 
-  async "plus opens numbered local shells and reuses numbers"(page) {
+  async "plus opens numbered local shells and reuses removed numbers"(page) {
     const plus = page.locator("#new-local");
     await plus.click();
     await entry(page, "local-2").waitFor();
     await plus.click();
     await entry(page, "local-3").waitFor();
+    // Ending a session keeps the workspace listed, so its number stays taken.
     await entry(page, "local-2").hover();
     await entry(page, "local-2").locator(".host-close").click();
+    await plus.click();
+    await entry(page, "local-4").waitFor();
+    // Removing it from the sidebar frees the number.
+    await entry(page, "local-2").click({ button: "right" });
+    await page.locator(".context-menu .menu-item", { hasText: "Remove from Sidebar" }).click();
     await entry(page, "local-2").waitFor({ state: "detached" });
     await plus.click();
     await entry(page, "local-2").waitFor();
@@ -301,6 +307,64 @@ module.exports["workspaces are named after their folder, apart from remote hosts
   // Running: the command line.
   await enter(page, "sleep 5");
   await page.waitForFunction(() => document.querySelector(".pane-view.focused .pane-name").textContent === "sleep 5");
+};
+
+module.exports["sidebar collapses and comes back"] = async (page) => {
+  await page.keyboard.press("Control+Meta+s");
+  await page.waitForFunction(() => document.body.classList.contains("sidebar-collapsed"));
+  assert.equal(await page.locator("#sidebar").isVisible(), false);
+  const ws = await page.locator("#workspace").boundingBox();
+  assert.equal(ws.x, 0);
+  // The top-left title bar clears the window buttons and the toggle.
+  const pad = await page.locator(".pane-view.top-left .pane-head").evaluate((h) => getComputedStyle(h).paddingLeft);
+  assert.equal(pad, "112px");
+  await page.locator("#sidebar-toggle").click();
+  await page.locator("#sidebar").waitFor();
+  assert.ok(!(await page.evaluate(() => document.body.classList.contains("sidebar-collapsed"))));
+};
+
+module.exports["workspaces stay listed with their folder after the shell ends"] = async (page) => {
+  await page.locator("#new-local").click();
+  await entry(page, "local-2").waitFor();
+  await page.waitForTimeout(100);
+  await enter(page, "cd /Users/dillan/claude/rackTTY");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local-2"] .host-name').textContent === "rackTTY");
+  await entry(page, "local-2").hover();
+  await entry(page, "local-2").locator(".host-close").click();
+  await page.waitForFunction(() => !document.querySelector('.host[data-id="local-2"]').classList.contains("open"));
+  assert.equal(await entry(page, "local-2").locator(".host-name").textContent(), "rackTTY");
+  // Opening it again starts a shell in that folder.
+  await entry(page, "local-2").click();
+  await page.waitForFunction(() => [...window.__mock.sessions.values()].some((s) => s.alive && s.cwd === "/Users/dillan/claude/rackTTY"));
+  // Remove from Sidebar drops it.
+  await entry(page, "local-2").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Remove from Sidebar" }).click();
+  await entry(page, "local-2").waitFor({ state: "detached" });
+};
+
+module.exports["reopens the last layout after a restart"] = async (page) => {
+  await enter(page, "cd /Users/dillan/claude/rackTTY");
+  await page.waitForFunction(() => document.querySelector('.host[data-id="local"] .host-name').textContent === "rackTTY");
+  await page.keyboard.press("Meta+b"); // bottom drawer on the local shell
+  await page.locator(".pane-view.focused .pane-drawer.bottom:not([hidden])").waitFor();
+  await page.keyboard.press("Meta+d"); // local-2 split right
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2);
+  await entry(page, "h1").click({ button: "right" });
+  await page.locator(".context-menu .menu-item", { hasText: "Open in Floating Pane" }).click();
+  await page.locator("#floating-panes .pane-view.floating").waitFor();
+  await page.keyboard.press("Meta+j"); // scratch: not brought back
+  await page.locator("#float.scratch").waitFor();
+  await page.waitForTimeout(600); // a tick saves the state
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll("#tiles .pane-view").length === 2, null, { timeout: 8000 });
+  await page.locator("#floating-panes .pane-view.floating").waitFor();
+  assert.equal(await page.locator("#floating-panes .pane-view .pane-name").textContent(), "R630");
+  assert.ok(await page.locator("#tiles > .split.row").isVisible());
+  await entry(page, "local-2").waitFor();
+  // The local shell came back in its folder, with its drawer open.
+  await page.waitForFunction(() => [...window.__mock.sessions.values()].some((s) => s.alive && s.cwd === "/Users/dillan/claude/rackTTY"));
+  assert.equal(await page.locator("#tiles .pane-drawer.bottom:not([hidden])").count(), 1);
+  assert.ok(await page.locator("#float").isHidden());
 };
 
 module.exports.helpers = { type, enter, entry, screen };

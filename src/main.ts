@@ -10,7 +10,7 @@ import { KeepAwake } from "./awake";
 import { Tool, ToolsDialog, loadTools, saveTools, toolForKey } from "./tools";
 import { ImportDialog } from "./importer";
 import { hostLabel } from "./hosts";
-import { PaneEvents, PaneView, SIDES, Side, SplitDir, Tiles, Workspace, makeFloating, parking, unfloat } from "./panes";
+import { PaneEvents, PaneView, SIDES, SavedTile, Side, SplitDir, Tiles, Workspace, makeFloating, parking, unfloat } from "./panes";
 import { MenuItem, showMenu } from "./menu";
 
 const tilesEl = document.getElementById("tiles")!;
@@ -138,9 +138,11 @@ function getWorkspace(target: Target): Workspace {
   const key = keyFor(target);
   let ws = workspaces.get(key);
   if (!ws) {
+    // A saved local workspace starts its shell back in its folder.
+    const cwd = target.kind === "local" ? sidebar.folderOf(key) : undefined;
     ws = {
       key,
-      main: new Session(target, parking, events),
+      main: new Session(target, parking, events, { cwd }),
       drawers: {},
       open: { bottom: false, right: false },
       laidOut: false,
@@ -193,14 +195,25 @@ function open(target: Target, where: Where = "here"): void {
     p.attach(ws);
     focusPane(p);
   }
-  ws.main.start(); // no-op while it is running
-  if (!ws.laidOut) {
-    ws.laidOut = true;
-    // Per-host layout (RKTTY-46): drawers marked "open on connect".
-    const layout = target.kind === "host" ? target.host.layout : null;
-    for (const side of SIDES) if (layout?.[side]?.open) setDrawer(ws, side, true, false);
-  }
+  startWorkspace(ws);
   requestAnimationFrame(refitAll);
+}
+
+/**
+ * Start a workspace's shell (a no-op while it runs) and, the first time,
+ * open its drawers: the ones saved from last time, or else the host's
+ * layout (RKTTY-46), drawers marked "open on connect".
+ */
+function startWorkspace(ws: Workspace, drawers?: Partial<Record<Side, boolean>>): void {
+  ws.main.start();
+  if (ws.laidOut) return;
+  ws.laidOut = true;
+  const target = ws.main.target;
+  const layout = target.kind === "host" ? target.host.layout : null;
+  for (const side of SIDES) {
+    const on = drawers ? drawers[side] : layout?.[side]?.open;
+    if (on) setDrawer(ws, side, true, false);
+  }
 }
 
 /** Close a floating or extra tiled pane once nothing is in it. */
@@ -289,10 +302,8 @@ function close(key: string): void {
       floats.delete(k);
     }
   }
-  // An extra local shell disappears from the sidebar; the first one and
-  // hosts stay listed so you can start them again.
-  if (key.startsWith("local-")) sidebar.removeLocal(key);
-  else if (key === "local") sidebar.setFolder(key, "");
+  // The entry stays listed (a local workspace keeps its folder), so you can
+  // start it again.
   sidebar.setGlow(key, null);
   status.setConnected(key, false);
   attention.forget(key);
@@ -309,8 +320,9 @@ function close(key: string): void {
 /** The sidebar's + on Workspaces (or ⌘D / ⌘⇧D): open another local
  * session, numbered with the lowest free number ("Local shell 2", 3...). */
 function newLocal(where: Where = "here"): void {
+  const taken = new Set([...sidebar.localIds(), ...workspaces.keys()]);
   let n = 2;
-  while (workspaces.has(`local-${n}`)) n++;
+  while (taken.has(`local-${n}`)) n++;
   const id = `local-${n}`;
   const name = `Local shell ${n}`;
   sidebar.addLocal(id, name);
@@ -330,6 +342,15 @@ function entryMenu(target: Target, x: number, y: number): void {
   if (ws?.pane) items.push("-", { label: "Close Pane", action: () => closePane(ws.pane!), disabled: !ws.pane.floating && tiles.panes().length === 1 });
   if (ws || target.kind === "host") items.push("-");
   if (ws) items.push({ label: "End Session", action: () => close(key) });
+  if (key.startsWith("local-")) {
+    items.push({
+      label: "Remove from Sidebar",
+      action: () => {
+        close(key);
+        sidebar.removeLocal(key);
+      },
+    });
+  }
   if (target.kind === "host") items.push({ label: "Edit Host…", action: () => sidebar.editHost(target.host.id) });
   showMenu(x, y, items);
 }
@@ -478,12 +499,40 @@ floatEl.addEventListener("mousedown", (e) => {
   if (e.target === floatEl) hideFloat();
 });
 
+// ---- sidebar collapse ----
+
+const SIDEBAR_KEY = "racktty.sidebarCollapsed";
+const sidebarToggle = document.getElementById("sidebar-toggle")!;
+
+function setSidebarCollapsed(on: boolean): void {
+  document.body.classList.toggle("sidebar-collapsed", on);
+  sidebarToggle.title = on ? "Show sidebar (⌃⌘S)" : "Hide sidebar (⌃⌘S)";
+  sidebarToggle.setAttribute("aria-label", on ? "Show sidebar" : "Hide sidebar");
+  sidebarToggle.setAttribute("aria-pressed", String(!on));
+  localStorage.setItem(SIDEBAR_KEY, on ? "1" : "0");
+  requestAnimationFrame(refitAll);
+}
+
+function toggleSidebar(): void {
+  setSidebarCollapsed(!document.body.classList.contains("sidebar-collapsed"));
+}
+
+sidebarToggle.addEventListener("click", toggleSidebar);
+setSidebarCollapsed(localStorage.getItem(SIDEBAR_KEY) === "1");
+
 // ---- keys ----
 
 // Capture phase, so these never reach the terminal (and the shell).
 window.addEventListener(
   "keydown",
   (e) => {
+    if (e.metaKey && e.ctrlKey && e.code === "KeyS" && !e.altKey && !e.shiftKey) {
+      // ⌃⌘S, the Mac's Show/Hide Sidebar.
+      toggleSidebar();
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     if (!e.metaKey || e.ctrlKey) return;
     let handled = true;
     if (e.code === "KeyF" && !e.altKey && !e.shiftKey) {
@@ -547,6 +596,105 @@ function paintTitles(): void {
   }
 }
 
+// ---- reopen where you left off ----
+
+/**
+ * What comes back after quitting: the panes (splits, ratios, floating
+ * positions), which workspace each shows, drawers, and workspaces running
+ * in the background. Shells start fresh, local ones in their saved folder;
+ * hosts reconnect. The scratch shell and tool floats are left out.
+ */
+interface SavedState {
+  tiles: SavedTile;
+  floats: { ws: string; left: string; top: string; width: string; height: string }[];
+  /** Index of the focused pane in tiles-then-floats order. */
+  focus: number;
+  background: string[];
+  drawers: Record<string, Partial<Record<Side, boolean>>>;
+}
+
+const STATE_KEY = "racktty.state";
+let lastSaved = "";
+/** Nothing is saved until the last state has been restored. */
+let restored = false;
+
+function saveState(): void {
+  if (!restored) return;
+  const panes = allPanes();
+  const drawers: SavedState["drawers"] = {};
+  for (const ws of workspaces.values()) if (ws.open.bottom || ws.open.right) drawers[ws.key] = { ...ws.open };
+  const state: SavedState = {
+    tiles: tiles.save(),
+    floats: floatingPanes.flatMap((p) =>
+      p.ws ? [{ ws: p.ws.key, left: p.el.style.left, top: p.el.style.top, width: p.el.style.width, height: p.el.style.height }] : [],
+    ),
+    focus: Math.max(0, panes.indexOf(focusedPane)),
+    background: [...workspaces.values()].filter((w) => !w.pane && w.main.running).map((w) => w.key),
+    drawers,
+  };
+  const json = JSON.stringify(state);
+  if (json === lastSaved) return;
+  lastSaved = json;
+  localStorage.setItem(STATE_KEY, json);
+}
+
+/** The sidebar entry a saved key names, if it still exists. */
+function targetFor(key: string): Target | null {
+  if (key.startsWith("local")) return sidebar.localTarget(key);
+  const host = sidebar.getHosts().find((h) => h.id === key);
+  return host ? { kind: "host", host } : null;
+}
+
+/** Rebuild last launch's panes. False when there is nothing to restore. */
+function restoreState(): boolean {
+  let st: SavedState;
+  try {
+    st = JSON.parse(localStorage.getItem(STATE_KEY) ?? "null") as SavedState;
+  } catch {
+    return false;
+  }
+  if (!st?.tiles) return false;
+  const used = new Set<string>();
+  const fill = (p: PaneView, key: string | null): void => {
+    const target = key && !used.has(key) ? targetFor(key) : null;
+    if (!key || !target) return;
+    used.add(key);
+    const ws = getWorkspace(target);
+    p.attach(ws);
+    startWorkspace(ws, st.drawers?.[key]);
+  };
+  const place = (n: SavedTile, p: PaneView): void => {
+    if ("ws" in n) return fill(p, n.ws);
+    const q = new PaneView(paneEvents);
+    observe(q);
+    tiles.split(p, q, n.dir === "row" ? "right" : "down", n.ratio);
+    place(n.a, p);
+    place(n.b, q);
+  };
+  place(st.tiles, focusedPane);
+  for (const f of st.floats ?? []) {
+    if (used.has(f.ws) || !targetFor(f.ws)) continue;
+    const p = new PaneView(paneEvents);
+    observe(p);
+    makeFloating(p, floatingLayer, floatingPanes.length);
+    floatingPanes.push(p);
+    Object.assign(p.el.style, { left: f.left, top: f.top, width: f.width, height: f.height });
+    fill(p, f.ws);
+  }
+  for (const key of st.background ?? []) {
+    const target = used.has(key) ? null : targetFor(key);
+    if (target) startWorkspace(getWorkspace(target), st.drawers?.[key]);
+  }
+  // A pane whose workspace is gone (say, a deleted host) closes or refills.
+  for (const p of allPanes()) if (!p.ws && !closePaneIfEmpty(p)) refillPane(p);
+  const panes = allPanes();
+  focusPane(panes[st.focus] ?? panes[0]);
+  requestAnimationFrame(refitAll);
+  return true;
+}
+
+window.addEventListener("beforeunload", saveState);
+
 // Vibrancy (the frosted sidebar) only exists in the Mac app.
 if ("__TAURI_INTERNALS__" in window && /Mac/.test(navigator.userAgent)) {
   document.documentElement.classList.add("vibrant");
@@ -570,6 +718,7 @@ window.setInterval(() => {
   for (const ws of workspaces.values()) {
     if (ws.main.target.kind === "host") status.setConnected(ws.key, ws.main.running);
   }
+  saveState();
 }, TICK_MS);
 
 // Refit visible terminals whenever a pane changes size. Hidden ones are
@@ -612,10 +761,22 @@ new ToolsDialog(
   },
   toggleTool,
 );
-void sidebar.load();
+const hostsLoaded = sidebar.load();
 
 // A page reload (in dev) leaves the previous page's shells running in the
 // backend with no terminal attached. Clear them before starting fresh.
+// Then reopen where you left off (hosts must be loaded first), or start with
+// the local shell.
 invoke("pty_kill_all")
   .catch(() => {})
-  .finally(() => open({ kind: "local" }));
+  .then(() => hostsLoaded)
+  .then(() => {
+    let ok = false;
+    try {
+      ok = restoreState();
+    } catch (err) {
+      console.error("Could not restore the last layout:", err);
+    }
+    if (!ok && !focusedPane.ws) open({ kind: "local" });
+    restored = true;
+  });

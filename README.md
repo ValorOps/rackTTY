@@ -41,7 +41,9 @@ Output lands in `src-tauri/target/release/bundle/`.
 
 ## Using the host sidebar
 
-The sidebar on the left has two sections. **Workspaces** lists your local shells, each named after the folder it is in (`rackTTY`, with `~/claude/rackTTY` below); **+** there opens another one. **Remote Hosts** lists your saved hosts. A pane's title bar reads like a Mac terminal tab: the shell (`zsh`) or the running command, then the folder or host.
+The sidebar on the left has two sections. **Workspaces** lists your local shells, each named after the folder it is in (`rackTTY`, with `~/claude/rackTTY` below); **+** there opens another one. Workspaces are saved: one stays listed with its folder after its shell ends, and clicking it starts a shell there again (right-click, **Remove from Sidebar** to drop it). **⌃⌘S** or the button beside the window buttons hides and shows the sidebar.
+
+**Reopening where you left off.** When you quit and reopen rackTTY, your panes come back: splits and their sizes, floating panes and their positions, open drawers, and workspaces running in the background. Shells start fresh (local ones in their saved folder) and hosts reconnect; running commands and scrollback don't carry over. The scratch shell and tool floats aren't brought back. **Remote Hosts** lists your saved hosts. A pane's title bar reads like a Mac terminal tab: the shell (`zsh`) or the running command, then the folder or host.
 
 - **Add a host** with **+** next to the Remote Hosts heading: a display name, the host name or IP (an alias from `~/.ssh/config` works too), an optional user and the SSH port (default 22).
 - **Edit or delete** with the pencil that appears when you hover a host. Delete asks for a second click.

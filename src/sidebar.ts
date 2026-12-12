@@ -29,6 +29,14 @@ interface Glow {
 }
 
 const LOCAL_ID = "local";
+/** localStorage key for the saved local workspaces. */
+const WORKSPACES_KEY = "racktty.workspaces";
+
+interface SavedWorkspace {
+  id: string;
+  name: string;
+  folder?: string;
+}
 
 export class Sidebar {
   private hosts: Host[] = [];
@@ -40,9 +48,13 @@ export class Sidebar {
   private glows = new Map<string, Glow>();
   /** Entries floated to the top because their session needs you (RKTTY-33). */
   private needsYou = new Set<string>();
-  /** Extra local sessions opened with +, listed under Local shell. */
+  /** Extra local workspaces opened with +, listed under the first one. */
   private extraLocals: { id: string; name: string }[] = [];
-  /** The folder each local shell is in (from OSC 7), shown as its name. */
+  /**
+   * The folder each local workspace is in (from OSC 7), shown as its name.
+   * Workspaces and their folders are saved, so they stay listed after the
+   * shell ends and across restarts; reopening one starts a shell there.
+   */
   private folders = new Map<string, string>();
 
   /** Local shells, named after their folder. */
@@ -56,6 +68,7 @@ export class Sidebar {
   private deleteBtn = document.getElementById("host-delete") as HTMLButtonElement;
 
   constructor(private opts: SidebarOptions) {
+    this.loadWorkspaces();
     document.getElementById("add-host")!.addEventListener("click", () => this.openForm(null));
     document.getElementById("new-local")!.addEventListener("click", () => this.opts.onNewLocal?.());
     document.getElementById("host-cancel")!.addEventListener("click", () => this.dialog.close());
@@ -115,16 +128,57 @@ export class Sidebar {
     }
   }
 
-  /** List an extra local session under Local shell (or drop it with `removeLocal`). */
+  /** List an extra local workspace (or drop it with `removeLocal`). */
   addLocal(id: string, name: string): void {
+    if (this.extraLocals.some((l) => l.id === id)) return;
     this.extraLocals.push({ id, name });
+    this.saveWorkspaces();
     this.render();
   }
 
   removeLocal(id: string): void {
     this.folders.delete(id);
     this.extraLocals = this.extraLocals.filter((l) => l.id !== id);
+    this.saveWorkspaces();
     this.render();
+  }
+
+  /** Ids of the listed local workspaces ("local", "local-2"...). */
+  localIds(): string[] {
+    return [LOCAL_ID, ...this.extraLocals.map((l) => l.id)];
+  }
+
+  /** The target for a listed local workspace, or null. */
+  localTarget(id: string): Target | null {
+    if (id === LOCAL_ID) return { kind: "local" };
+    const l = this.extraLocals.find((x) => x.id === id);
+    return l ? { kind: "local", id: l.id, name: l.name } : null;
+  }
+
+  /** The folder a local workspace was last in, if known. */
+  folderOf(id: string): string | undefined {
+    return this.folders.get(id);
+  }
+
+  private loadWorkspaces(): void {
+    try {
+      const saved = JSON.parse(localStorage.getItem(WORKSPACES_KEY) ?? "[]") as SavedWorkspace[];
+      for (const w of saved) {
+        if (typeof w?.id !== "string") continue;
+        if (w.id !== LOCAL_ID) this.extraLocals.push({ id: w.id, name: w.name || w.id });
+        if (w.folder) this.folders.set(w.id, w.folder);
+      }
+    } catch {
+      // A damaged entry: start with just the first workspace.
+    }
+  }
+
+  private saveWorkspaces(): void {
+    const list: SavedWorkspace[] = [{ id: LOCAL_ID, name: "Local shell" }, ...this.extraLocals].map((l) => ({
+      ...l,
+      folder: this.folders.get(l.id),
+    }));
+    localStorage.setItem(WORKSPACES_KEY, JSON.stringify(list));
   }
 
   /**
@@ -160,7 +214,8 @@ export class Sidebar {
   setFolder(id: string, path: string): void {
     if ((this.folders.get(id) ?? "") === path) return;
     if (path) this.folders.set(id, path);
-    else this.folders.delete(id); // session closed: back to "Local shell"
+    else this.folders.delete(id);
+    this.saveWorkspaces();
     const li = this.entryFor(id);
     if (!li) return;
     const [name, addr] = this.localText(id);
@@ -266,7 +321,7 @@ export class Sidebar {
     // Close the session (shown on hover while one is open).
     const close = document.createElement("button");
     close.className = "host-close";
-    close.title = "Close session";
+    close.title = "End session (it stays listed)";
     close.textContent = "×";
     close.addEventListener("click", (e) => {
       e.stopPropagation(); // don't also connect
